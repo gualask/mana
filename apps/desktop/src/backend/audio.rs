@@ -153,6 +153,8 @@ fn play(queue: &Mutex<Queue>, clock: &Clock, out: &mut [f32], channels: usize, r
         }
         queue.frames = queue.frames.saturating_sub(1);
     }
+    // One lock at a time: the video thread reads the clock often.
+    drop(guard);
     if let Some(pts) = heard {
         clock.heard(pts);
     }

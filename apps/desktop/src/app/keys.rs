@@ -42,10 +42,10 @@ impl App {
     /// Esc: shows the list, else goes back a level, else hides the list;
     /// whether it did any.
     fn go_back(&mut self) -> bool {
-        match escape(self.list_open, self.levels.len(), self.session.is_playing()) {
+        match escape(self.list_open, self.levels.depth(), self.session.is_playing()) {
             Escape::Show => self.open_list(),
             Escape::Up => {
-                self.levels.pop();
+                self.levels.close();
                 self.version += 1;
             }
             Escape::Hide => self.list_open = false,
@@ -72,15 +72,16 @@ impl App {
         }
     }
 
+    /// Moves the focus: the rows keep their keys, so their version stays.
     fn step(&mut self, by: isize) {
-        let level = self.top_mut();
+        let level = self.levels.top_mut();
         level.focus = level.focus.saturating_add_signed(by).min(level.rows.len().saturating_sub(1));
     }
 
     /// OK on the focused row: a folder opens, a channel or a signal plays,
     /// an event with several signals shows them.
     fn choose(&mut self) {
-        let level = self.top();
+        let level = self.levels.top();
         let Some(row) = level.rows.get(level.focus) else { return };
         let name = row.title.clone();
         match &row.action {
@@ -110,7 +111,7 @@ impl App {
         let copy = self.folders.open(&folder);
         let rows = copy.as_deref().map(|channels| rows(channels, &folder.name, self.language)).unwrap_or_default();
         self.note = if rows.is_empty() { Note::FolderLoading } else { Note::None };
-        self.levels.push(Level { kind: Kind::Folder(folder.name), title, rows, focus: 0 });
+        self.levels.open(Level { kind: Kind::Folder(folder.name), title, rows, focus: 0 });
         self.version += 1;
     }
 
@@ -123,7 +124,7 @@ impl App {
         }) else {
             return;
         };
-        let folder = self.levels[0].rows.iter().find_map(|row| match &row.action {
+        let folder = self.levels.list().rows.iter().find_map(|row| match &row.action {
             Action::Channel(Channel { play: Ok(Play::Folder(folder)), .. }) if folder.name == name => Some(folder.clone()),
             _ => None,
         });

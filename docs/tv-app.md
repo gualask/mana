@@ -111,7 +111,7 @@ both, until Back on the home screen
 opens an on-screen keyboard: as the text grows it finds, without asking
 the network, the list's channels and the events of the folders' saved
 copies whose name or group holds every word typed, regardless of case and
-accents; right goes from the keyboard to the results, OK plays one, Back
+accents, each one's text folded once as the search opens; right goes from the keyboard to the results, OK plays one, Back
 closes the search, which is still there after what it played
 ([search.rs](../apps/tv/src/screens/search.rs),
 [catalog/search.rs](../crates/core/src/catalog/search.rs)). A channel

@@ -13,18 +13,18 @@ unsafe extern "C" {
     fn mana_decoder_send(decoder: *mut c_void, data: *const u8, size: c_int, pts_ns: i64) -> c_int;
     fn mana_decoder_drain(decoder: *mut c_void) -> c_int;
     fn mana_decoder_receive(decoder: *mut c_void, width: *mut c_int, height: *mut c_int, pts_ns: *mut i64, samples: *mut c_int) -> c_int;
-    fn mana_decoder_nv12(decoder: *mut c_void, luma: *mut u8, chroma: *mut u8) -> c_int;
+    fn mana_decoder_nv12(decoder: *mut c_void, luma: *mut u8, luma_stride: c_int, chroma: *mut u8, chroma_stride: c_int) -> c_int;
     fn mana_decoder_stereo(decoder: *mut c_void, rate: c_int, out: *mut f32, capacity: c_int) -> c_int;
     fn mana_decoder_stereo_capacity(decoder: *mut c_void, rate: c_int) -> c_int;
 }
 
-/// A picture in NV12: the luma plane, then the interleaved chroma one.
+/// A picture decoded: the decoder holds it until [`Decoder::nv12`] takes it
+/// or the next one comes. Its size is even, as NV12 wants.
+#[derive(Clone, Copy)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub pts_ns: i64,
-    pub luma: Vec<u8>,
-    pub chroma: Vec<u8>,
 }
 
 /// Interleaved stereo samples at the rate asked for.
@@ -87,15 +87,24 @@ impl Decoder {
 
     /// The next picture decoded, if one is ready.
     pub fn picture(&mut self) -> Result<Option<Picture>, String> {
-        let Some((width, height, pts_ns, _)) = self.receive()? else { return Ok(None) };
-        let (w, h) = (width as usize, height as usize);
-        let (mut luma, mut chroma) = (vec![0; w * h], vec![0; w * h / 2]);
-        // SAFETY: the planes hold a picture of the size the shim reported.
-        let r = unsafe { mana_decoder_nv12(self.raw, luma.as_mut_ptr(), chroma.as_mut_ptr()) };
-        if r < 0 {
-            return Err(error_text(r));
+        Ok(self.receive()?.map(|(width, height, pts_ns, _)| Picture { width, height, pts_ns }))
+    }
+
+    /// Writes `picture`, the one received last, in NV12: the luma plane in
+    /// rows `luma_stride` bytes apart, the interleaved chroma one in rows
+    /// `chroma_stride` apart. The decoder lets the picture go.
+    pub fn nv12(&mut self, picture: Picture, luma: &mut [u8], luma_stride: usize, chroma: &mut [u8], chroma_stride: usize) -> Result<(), String> {
+        let (w, h) = (picture.width as usize, picture.height as usize);
+        let holds = |plane: &[u8], stride: usize, rows: usize| stride >= w && (rows == 0 || plane.len() >= stride * (rows - 1) + w);
+        if !holds(luma, luma_stride, h) || !holds(chroma, chroma_stride, h / 2) {
+            return Err(format!("planes too small for a {w}×{h} picture"));
         }
-        Ok(Some(Picture { width, height, pts_ns, luma, chroma }))
+        let stride = |s: usize| c_int::try_from(s).map_err(|_| "stride too large".to_string());
+        let (luma_stride, chroma_stride) = (stride(luma_stride)?, stride(chroma_stride)?);
+        // SAFETY: the planes hold a picture of the size the shim reported,
+        // with the strides given.
+        let r = unsafe { mana_decoder_nv12(self.raw, luma.as_mut_ptr(), luma_stride, chroma.as_mut_ptr(), chroma_stride) };
+        if r < 0 { Err(error_text(r)) } else { Ok(()) }
     }
 
     /// The next audio frame decoded, as stereo at `rate`, if one is ready.
@@ -154,6 +163,20 @@ mod tests {
         path
     }
 
+    /// The picture in NV12, in planes with room past each row, as a
+    /// CoreVideo buffer has: the rows land at their stride, the room stays.
+    fn converted(video: &mut Decoder, picture: Picture) -> (u32, u32, i64) {
+        let (w, h) = (picture.width as usize, picture.height as usize);
+        let stride = w + 64;
+        let (mut luma, mut chroma) = (vec![1; stride * h], vec![1; stride * h / 2]);
+        assert!(video.nv12(picture, &mut luma[..stride * (h - 1) + w], stride, &mut chroma, stride).is_ok());
+        // testsrc has no pure-1 rows: each one was written, and nothing past it.
+        assert!(luma.chunks(stride).all(|row| row[..w].iter().any(|&b| b != 1) && row[w..].iter().all(|&b| b == 1)));
+        assert!(chroma.chunks(stride).all(|row| row[w..].iter().all(|&b| b == 1)));
+        assert!(video.nv12(picture, &mut luma[..w], stride, &mut chroma, stride).is_err(), "a luma plane too small");
+        (picture.width, picture.height, picture.pts_ns)
+    }
+
     #[test]
     fn a_clip_decodes_to_nv12_pictures_and_stereo_at_the_rate_asked() {
         let path = clip();
@@ -165,7 +188,7 @@ mod tests {
                 Read::Video { data, pts_us, .. } => {
                     assert!(video.send(data, pts_us.unwrap() * 1000).unwrap());
                     while let Some(picture) = video.picture().unwrap() {
-                        pictures.push((picture.width, picture.height, picture.pts_ns, picture.luma.len(), picture.chroma.len()));
+                        pictures.push(converted(&mut video, picture));
                     }
                 }
                 Read::Audio { data, pts_us } => {
@@ -180,11 +203,11 @@ mod tests {
         }
         video.drain().unwrap();
         while let Some(picture) = video.picture().unwrap() {
-            pictures.push((picture.width, picture.height, picture.pts_ns, picture.luma.len(), picture.chroma.len()));
+            pictures.push(converted(&mut video, picture));
         }
         let _ = std::fs::remove_file(&path);
         assert_eq!(pictures.len(), 25);
-        assert!(pictures.iter().all(|&(w, h, _, luma, chroma)| (w, h, luma, chroma) == (320, 240, 320 * 240, 320 * 240 / 2)));
+        assert!(pictures.iter().all(|&(w, h, _)| (w, h) == (320, 240)));
         assert!(pictures.windows(2).all(|p| p[1].2 > p[0].2), "pictures in presentation order");
         // One second, and the AAC encoder's priming and padding: about 1,024 samples each way.
         assert!((47_000..=51_500).contains(&samples), "{samples} stereo frames at 48 kHz");

@@ -1,6 +1,7 @@
 //! The video: access units queued by the feeder, decoded on a thread of
 //! its own and shown in Rune's surface when the clock reaches each
-//! picture's time. A picture already late is dropped, as a TV drops it.
+//! picture's time. A picture already late is dropped, as a TV drops it,
+//! before it is converted.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
@@ -11,9 +12,9 @@ use mana_core::log::log;
 use mana_core::playback::VideoCodec;
 use mana_core::playback::ffmpeg::decoder::{Decoder, Picture};
 use rune::NativeSurface;
-use rune::native_surface::{ByteFrame, ColorInfo, Format, Matrix, Transfer};
 
 use super::clock::Clock;
+use super::pictures::Pictures;
 
 /// Access units queued before the feeder must retry: some seconds at 50 fps,
 /// beyond the feeder's lead of 1.5 s.
@@ -48,7 +49,7 @@ impl Video {
         let stop = Arc::new(AtomicBool::new(false));
         let failure = Arc::new(Mutex::new(None));
         let shown = Arc::new(AtomicU64::new(0));
-        let mut presenter = Presenter { decoder, surface, clock, stop: stop.clone(), shown: shown.clone() };
+        let mut presenter = Presenter { decoder, pictures: Pictures::default(), surface, clock, stop: stop.clone(), shown: shown.clone() };
         let failed = failure.clone();
         let thread = std::thread::Builder::new()
             .name("video".into())
@@ -102,6 +103,7 @@ impl Drop for Video {
 
 struct Presenter {
     decoder: Decoder,
+    pictures: Pictures,
     surface: NativeSurface,
     clock: Arc<Clock>,
     stop: Arc<AtomicBool>,
@@ -165,15 +167,7 @@ impl Presenter {
     }
 
     fn show(&mut self, picture: Picture) -> Result<(), String> {
-        let frame = ByteFrame {
-            width: picture.width,
-            height: picture.height,
-            format: Format::Nv12Video,
-            // Broadcast video: limited range, BT.709 above standard definition.
-            color: ColorInfo { matrix: if picture.height <= 576 { Matrix::Bt601 } else { Matrix::Bt709 }, transfer: Transfer::Bt709 },
-            planes: [picture.luma, picture.chroma],
-        };
-        push(&self.surface, frame, self.shown.load(Ordering::Relaxed) + 1)?;
+        self.pictures.show(&mut self.decoder, picture, &self.surface, self.shown.load(Ordering::Relaxed) + 1)?;
         self.shown.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
@@ -197,15 +191,6 @@ fn due(now: Option<i64>, paused: bool, pts_ns: i64) -> Due {
         (Some(now), false) if pts_ns > now => Due::In(Duration::from_nanos((pts_ns - now) as u64).min(SLICE)),
         (Some(_), false) => Due::Now,
     }
-}
-
-/// Hands one picture to the surface: into an IOSurface on macOS, as bytes
-/// elsewhere.
-pub fn push(surface: &NativeSurface, frame: ByteFrame, id: u64) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    return surface.push(rune::native_surface::macos::PixelBuffer::from_bytes(&frame)?, id);
-    #[cfg(not(target_os = "macos"))]
-    surface.push_bytes(frame, id)
 }
 
 #[cfg(test)]

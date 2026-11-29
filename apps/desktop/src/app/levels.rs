@@ -57,6 +57,61 @@ impl Level {
     }
 }
 
+/// The levels open, the list first: the list never closes, so there is
+/// always a level on top.
+pub struct Levels {
+    list: Level,
+    /// A folder, then an event's signals, opened from the list.
+    opened: Vec<Level>,
+}
+
+impl Levels {
+    /// The list of `rows`, alone.
+    pub fn new(rows: Vec<Row>) -> Self {
+        Self { list: Level { kind: Kind::List, title: String::new(), rows, focus: 0 }, opened: Vec::new() }
+    }
+
+    pub fn list(&self) -> &Level {
+        &self.list
+    }
+
+    pub fn list_mut(&mut self) -> &mut Level {
+        &mut self.list
+    }
+
+    /// The level shown.
+    pub fn top(&self) -> &Level {
+        self.opened.last().unwrap_or(&self.list)
+    }
+
+    pub fn top_mut(&mut self) -> &mut Level {
+        self.opened.last_mut().unwrap_or(&mut self.list)
+    }
+
+    /// The levels open, the list's included.
+    pub fn depth(&self) -> usize {
+        1 + self.opened.len()
+    }
+
+    pub fn open(&mut self, level: Level) {
+        self.opened.push(level);
+    }
+
+    /// Closes the level on top, unless it is the list.
+    pub fn close(&mut self) {
+        self.opened.pop();
+    }
+
+    /// The levels open, the list first.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Level> {
+        std::iter::once(&self.list).chain(&self.opened)
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Level> {
+        std::iter::once(&mut self.list).chain(&mut self.opened)
+    }
+}
+
 /// The rows of `channels`, keyed with `prefix`.
 pub(super) fn rows(channels: &[Channel], prefix: &str, language: Language) -> Vec<Row> {
     let now = clock::now();
@@ -79,4 +134,24 @@ pub(super) fn signal_row(i: usize, candidate: Candidate, selection: &Selection) 
     let detail = candidate.fields.get("type").cloned().unwrap_or_default();
     let chosen = Selection { candidate: Some(candidate), ..selection.clone() };
     Row { key: format!("s-{i}"), title, time: None, detail, action: Action::Signal(chosen) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_goes_back_a_level_and_never_past_the_list() {
+        let mut levels = Levels::new(Vec::new());
+        levels.open(Level { kind: Kind::Folder("f".into()), title: String::new(), rows: Vec::new(), focus: 0 });
+        levels.open(Level { kind: Kind::Signals("e".into()), title: String::new(), rows: Vec::new(), focus: 0 });
+        assert!(levels.depth() == 3 && levels.top().kind == Kind::Signals("e".into()));
+        levels.close();
+        assert!(levels.top().kind == Kind::Folder("f".into()));
+        levels.close();
+        levels.close();
+        assert_eq!(levels.depth(), 1);
+        assert!(levels.top().kind == Kind::List, "the list stays");
+        assert!(levels.iter().map(|l| &l.kind).eq([&Kind::List]));
+    }
 }

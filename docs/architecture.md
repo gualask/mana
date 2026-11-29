@@ -182,13 +182,13 @@ apps/
     build.rs                # cfg(webos), crash.c, linker arguments of the binary
     src/
       main.rs               # composition and event loop
-      screens/              # home screen (home.rs), Settings (setup.rs), language in use (language.rs), arrival of the list (list_updates.rs), playing what is chosen (play.rs), folders open (folders.rs), search (search.rs), signals (signals_menu.rs), over the video (video.rs, with the information panel in info.rs and the loading indicator in loader.rs), renderer, text, QR code, channel list, logos in texture slots, pointer zones
+      screens/              # home screen (home.rs), Settings (setup.rs), language in use (language.rs), arrival of the list (list_updates.rs), playing what is chosen (play.rs), folders open (folders.rs), search (search.rs, with its keyboard in search/keyboard.rs), signals (signals_menu.rs), over the video (video.rs, with the information panel in info.rs and the loading indicator in loader.rs), renderer, text, QR code, channel list, logos in texture slots, pointer zones
       phone/                # page served to the phone while Settings is open: server, minimal HTTP, HTML
       palette.rs            # colours of the screens and of the page
       platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
-  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys and logos in app/), drawing (view.rs), backend decoding in software (backend/: video, audio, clock)
+  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys and logos in app/), drawing (view.rs), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
 ```
 
 `session` exists because two clients, the TV and the automated trials, and
@@ -214,9 +214,12 @@ The desktop app will be distributed for macOS, Windows and possibly Linux:
   the fallback if synchronisation costs too much. The decoding is the core's,
   behind its `decoder` feature (`playback/ffmpeg/decoder.c`, with libswscale
   and libswresample), which only the desktop enables; pictures go to
-  `NativeSurface` as NV12 when the clock reaches them, a late one dropped,
-  and the audio goes to the system's output through `cpal`, whose samples
-  move the clock, at the app's own volume (the level cubed, as mpv's goes). While a video plays the display stays awake, through the
+  `NativeSurface` as NV12 when the clock reaches them, a late one dropped
+  before it is converted, and the audio goes to the system's output through
+  `cpal`, whose samples move the clock, at the app's own volume (the level
+  cubed, as mpv's goes). The output callback holds one lock at a time; at
+  1080p50 it takes at most 16 µs of its 10.7 ms buffer, 4 µs with every
+  core busy (29 November 2026), so the queue stays behind a mutex. While a video plays the display stays awake, through the
   IOKit assertion mpv and VLC take on macOS. The app is a workspace member left out of the
   `default-members`, so that the TV's commands do not build it for ARM.
 - **FFmpeg:** for development, the one from Homebrew or `pkg-config`
@@ -228,7 +231,11 @@ The desktop app will be distributed for macOS, Windows and possibly Linux:
 
 Constraints found in the trial with Rune:
 
-- frames enter `NativeSurface` as bytes; on macOS also as IOSurface;
+- frames enter `NativeSurface` as bytes, which on macOS Rune copies into a
+  new IOSurface; on macOS libswscale writes each picture straight into a
+  CoreVideo buffer from a pool instead
+  ([pictures.rs](../apps/desktop/src/backend/pictures.rs)): 0.26 ms per
+  1080p picture against 1.0 ms through bytes;
 - each frame sent wakes the window: up to the revision before
   [anomalyco/rune#1141](https://github.com/anomalyco/rune/issues/1141)'s fix,
   on a 60 Hz screen a fifth of a 50 fps clip's frames were never drawn and
@@ -236,7 +243,12 @@ Constraints found in the trial with Rune:
   400 are drawn without asking, at a median of 19.6 ms apart;
 - the channel list declares the version of its rows
   (`virtual_rows_version`), so the layout does not ask for the key of each row
-  on every commit;
+  on every commit; it changes when the rows do, not when the focus moves;
+- an image keeps its RGBA bytes while the app holds it: the desktop keeps
+  the bytes of 450 of the largest logo thumbnails, about 16 MiB, giving up
+  first the one longest away from the focus, which comes back from the copy
+  on disk
+  ([logos.rs](../apps/desktop/src/app/logos.rs));
 - Rune does not provide the presentation time: the presented position of the
   desktop backend comes from the audio clock;
 - Rune's built-in `Player` is of no use: it uses AVFoundation and Media

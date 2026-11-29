@@ -16,3 +16,9 @@ mana-core = { path = "../../crates/core", features = ["decoder"] }
 # Pinned: Rune is a pre-release (docs/architecture.md, desktop client).
 rune = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324", features = ["tooling"] }
 url = "2"
+
+# The pool of CoreVideo buffers the decoder writes into (backend/pictures.rs),
+# at the versions Rune uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }

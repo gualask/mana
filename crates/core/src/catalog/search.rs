@@ -7,18 +7,30 @@ use super::Channel;
 /// At most this many channels found, the first in order.
 pub const MAX_FOUND: usize = 200;
 
-/// The channels of `channels` whose title or group contains every word of
-/// `query`, in their order; none for a query without words.
-pub fn search(channels: &[Channel], query: &str) -> Vec<Channel> {
-    let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
-    if words.is_empty() {
-        return Vec::new();
+/// Channels to search, with the text each is found by folded once: the
+/// keys typed search the same channels again and again.
+pub struct Index {
+    channels: Vec<Channel>,
+    /// Each channel's title and group, folded.
+    texts: Vec<String>,
+}
+
+impl Index {
+    pub fn new(channels: Vec<Channel>) -> Self {
+        let texts = channels.iter().map(|c| fold(&format!("{} {}", c.name.as_deref().unwrap_or(""), c.group.as_deref().unwrap_or("")))).collect();
+        Self { channels, texts }
     }
-    let matches = |channel: &&Channel| {
-        let text = fold(&format!("{} {}", channel.name.as_deref().unwrap_or(""), channel.group.as_deref().unwrap_or("")));
-        words.iter().all(|word| text.contains(word.as_str()))
-    };
-    channels.iter().filter(matches).take(MAX_FOUND).cloned().collect()
+
+    /// The channels whose title or group contains every word of `query`,
+    /// in their order; none for a query without words.
+    pub fn search(&self, query: &str) -> Vec<Channel> {
+        let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
+        if words.is_empty() {
+            return Vec::new();
+        }
+        let found = self.channels.iter().zip(&self.texts).filter(|(_, text)| words.iter().all(|word| text.contains(word.as_str())));
+        found.map(|(channel, _)| channel.clone()).take(MAX_FOUND).collect()
+    }
 }
 
 /// `text` in lowercase, the accents of Latin letters taken off.
@@ -69,18 +81,20 @@ mod tests {
             channel("Rai 1", "Rai"),
             channel("Malmö - Hammarby", ""),
         ];
-        assert_eq!(names(&search(&channels, "fior")), ["Monza - Fiorentina"]);
-        assert_eq!(names(&search(&channels, "SERIE a")), ["Monza - Fiorentina", "Botafogo FR - São Paulo"]);
-        assert_eq!(names(&search(&channels, "sao serie")), ["Botafogo FR - São Paulo"]);
-        assert_eq!(names(&search(&channels, "MALMO")), ["Malmö - Hammarby"]);
-        assert_eq!(names(&search(&channels, "rai 1")), ["Rai 1"]);
-        assert!(search(&channels, "  ").is_empty());
-        assert!(search(&channels, "juventus").is_empty());
+        let index = Index::new(channels.to_vec());
+        assert_eq!(names(&index.search("fior")), ["Monza - Fiorentina"]);
+        assert_eq!(names(&index.search("SERIE a")), ["Monza - Fiorentina", "Botafogo FR - São Paulo"]);
+        assert_eq!(names(&index.search("sao serie")), ["Botafogo FR - São Paulo"]);
+        assert_eq!(names(&index.search("MALMO")), ["Malmö - Hammarby"]);
+        assert_eq!(names(&index.search("rai 1")), ["Rai 1"]);
+        assert!(index.search("  ").is_empty());
+        assert!(index.search("juventus").is_empty());
     }
 
     #[test]
     fn at_most_max_found_are_given() {
         let channels: Vec<Channel> = (0..MAX_FOUND + 5).map(|i| channel(&format!("Event {i}"), "")).collect();
-        assert_eq!(search(&channels, "event").len(), MAX_FOUND);
+        let found = Index::new(channels).search("event");
+        assert_eq!(names(&found), (0..MAX_FOUND).map(|i| format!("Event {i}")).collect::<Vec<_>>(), "the first, in order");
     }
 }

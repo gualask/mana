@@ -33,21 +33,17 @@ pub fn view(app: &App, _: &mut Cx<App>) -> El {
 
 fn list(app: &App) -> El {
     let t = tok::theme(true);
-    let level = app.top();
-    let (focus, count) = ((level.focus + 1).min(level.rows.len()), level.rows.len());
-    let title = match &level.kind {
-        Kind::List => text!(app.language, "channels-header", focus = focus, count = count),
-        Kind::Folder(_) => text!(app.language, "channels-folder-header", folder = level.title.as_str(), focus = focus, count = count),
-        Kind::Signals(_) => format!("{} · {focus}/{count}", level.title),
-    };
-    let heading = row().w_full().px(16.0).pb(12.0).child(text(title).font(HEADING).color(t.text).single_line());
+    let level = app.levels.top();
+    let heading = row().w_full().px(16.0).pb(12.0).child(text(title(app)).font(HEADING).color(t.text).single_line());
+    // Asked once for the list, not for each row it draws.
+    let with_logos = level.with_logos();
     let rows = col()
-        .key(format!("rows-{}", app.levels.len()))
+        .key(format!("rows-{}", app.levels.depth()))
         .w_full()
         .growth(GrowthSpec::default())
-        .virtual_rows(level.rows.len(), ROW_HEIGHT, |app: &App, i| app.top().rows[i].key.as_str().into(), list_row)
+        .virtual_rows(level.rows.len(), ROW_HEIGHT, |app: &App, i| app.levels.top().rows[i].key.as_str().into(), move |app: &App, i| list_row(app, i, with_logos))
         .virtual_rows_version(app.version);
-    let scroll = col().key(format!("list-{}", app.levels.len())).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows);
+    let scroll = col().key(format!("list-{}", app.levels.depth())).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows);
     let hint = text(text!(app.language, "desktop-hint")).font(DETAIL).color(t.text_secondary);
     col()
         .key("panel")
@@ -65,9 +61,21 @@ fn list(app: &App) -> El {
         .child(el().px(16.0).child(hint))
 }
 
-fn list_row(app: &App, i: usize) -> El {
+/// The level shown, by kind, with the focused row's place among its rows.
+fn title(app: &App) -> String {
+    let level = app.levels.top();
+    let (focus, count) = ((level.focus + 1).min(level.rows.len()), level.rows.len());
+    match &level.kind {
+        Kind::List => text!(app.language, "channels-header", focus = focus, count = count),
+        Kind::Folder(_) => text!(app.language, "channels-folder-header", folder = level.title.as_str(), focus = focus, count = count),
+        Kind::Signals(_) => format!("{} · {focus}/{count}", level.title),
+    }
+}
+
+/// Row `i`, with room for a logo if `with_logos`.
+fn list_row(app: &App, i: usize, with_logos: bool) -> El {
     let t = tok::theme(true);
-    let level = app.top();
+    let level = app.levels.top();
     let (item, focused) = (&level.rows[i], i == level.focus);
     let secondary = if focused { t.text } else { t.text_secondary };
     let mut title = row().gap(12.0).items_center();
@@ -84,7 +92,7 @@ fn list_row(app: &App, i: usize) -> El {
         .items_center()
         .radius(10.0)
         .fill(if focused { oklch(0.52, 0.19, 262.0) } else { Color::TRANSPARENT });
-    if level.with_logos() {
+    if with_logos {
         line = line.child(logo(app, item));
     }
     line.child(names)

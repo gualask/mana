@@ -3,7 +3,7 @@
 //! events of the folders' saved copies, read when the search opens: no
 //! request goes to the network.
 
-use mana_core::catalog::search::search;
+use mana_core::catalog::search::Index;
 use mana_core::catalog::{Channel, Play, by_start};
 use mana_core::language::{Language, Localized};
 use mana_core::text;
@@ -16,14 +16,10 @@ use super::App;
 use super::{ERROR, FOCUS, MUTED, ROW, TEXT};
 use mana_core::clock;
 use crate::platform::keys::Action;
+use keyboard::{COLUMNS, DELETE, SPACE, key_at, key_label, letter, place};
 
-/// The keys that type, in the keyboard's order; then space and delete.
-const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const SPACE: usize = 36;
-const DELETE: usize = 37;
-const COLUMNS: usize = 7;
-/// The last row: the last digit, then space and delete, three columns each.
-const LAST_ROW: usize = 5;
+mod keyboard;
+
 /// Results shown at once; the list scrolls past them.
 const RESULT_ROWS: usize = 11;
 /// Characters of a result's title shown, so that the name of its source
@@ -39,7 +35,7 @@ pub(super) enum Done {
 pub(super) struct Search {
     query: String,
     /// What the search looks in.
-    pool: Vec<Channel>,
+    pool: Index,
     found: Vec<Channel>,
     key: usize,
     /// The focus is on the results, not on the keyboard.
@@ -54,7 +50,7 @@ pub(super) struct Search {
 impl Search {
     /// A search among `pool`.
     pub(super) fn new(pool: Vec<Channel>) -> Self {
-        Self { query: String::new(), pool, found: Vec::new(), key: 0, on_results: false, result: 0, first: 0, notice: None }
+        Self { query: String::new(), pool: Index::new(pool), found: Vec::new(), key: 0, on_results: false, result: 0, first: 0, notice: None }
     }
 
     /// The arrows move on the keyboard, and from its right edge to the
@@ -109,9 +105,9 @@ impl Search {
             DELETE => drop(self.query.pop()),
             SPACE if self.query.is_empty() || self.query.ends_with(' ') => {}
             SPACE => self.query.push(' '),
-            letter => self.query.extend(LETTERS.chars().nth(letter)),
+            key => self.query.extend(letter(key)),
         }
-        self.found = search(&self.pool, &self.query);
+        self.found = self.pool.search(&self.query);
         (self.result, self.first) = (0, 0);
     }
 
@@ -221,39 +217,11 @@ impl App {
     }
 }
 
-/// What `key` shows.
-fn key_label(key: usize, language: Language) -> String {
-    match key {
-        SPACE => text!(language, "search-space"),
-        DELETE => text!(language, "search-delete"),
-        letter => LETTERS.chars().nth(letter).map(String::from).unwrap_or_default(),
-    }
-}
-
-/// Where `key` is: its column, its row and how many columns it takes.
-fn place(key: usize) -> (usize, usize, usize) {
-    match key {
-        SPACE => (1, LAST_ROW, 3),
-        DELETE => (4, LAST_ROW, 3),
-        letter => (letter % COLUMNS, letter / COLUMNS, 1),
-    }
-}
-
-/// The key at `column` and `row`, if there is one.
-fn key_at(column: isize, row: isize) -> Option<usize> {
-    let (column, row) = (usize::try_from(column).ok()?, usize::try_from(row).ok()?);
-    match (column, row) {
-        (COLUMNS.., _) | (_, 6..) => None,
-        (1..=3, LAST_ROW) => Some(SPACE),
-        (4.., LAST_ROW) => Some(DELETE),
-        (column, row) => Some(row * COLUMNS + column),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use mana_core::catalog::ChannelError;
 
+    use super::keyboard::LETTERS;
     use super::*;
 
     fn pool() -> Vec<Channel> {

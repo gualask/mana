@@ -20,7 +20,7 @@ mod keys;
 mod levels;
 mod logos;
 
-pub use levels::{Action, Kind, Level, Row};
+pub use levels::{Action, Kind, Level, Levels, Row};
 use levels::{rows, signal_row};
 use logos::Logos;
 
@@ -52,7 +52,7 @@ pub enum Note {
 pub struct App {
     pub surface: NativeSurface,
     pub language: Language,
-    pub levels: Vec<Level>,
+    pub levels: Levels,
     pub list_open: bool,
     /// Changes with every change of rows: Rune reads the keys of virtual
     /// rows again only then.
@@ -87,7 +87,7 @@ impl App {
             volume,
             volume_changed: None,
             language,
-            levels: vec![Level { kind: Kind::List, title: String::new(), rows, focus: 0 }],
+            levels: Levels::new(rows),
             list_open: true,
             version: 0,
             revealed: None,
@@ -100,28 +100,21 @@ impl App {
         }
     }
 
-    pub fn top(&self) -> &Level {
-        self.levels.last().expect("the list is always there")
-    }
-
-    fn top_mut(&mut self) -> &mut Level {
-        self.version += 1;
-        self.levels.last_mut().expect("the list is always there")
-    }
-
     /// Takes what the threads brought and keeps the focused row in view;
     /// whether the window must be drawn again.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
         let changed = self.take_list() | self.take_folders() | self.take_signals() | self.logos.take();
         if self.list_open {
-            self.logos.want(&self.top().rows, self.top().focus);
+            let top = self.levels.top();
+            self.logos.want(&top.rows, top.focus);
         }
         let playing = self.session.is_playing() && !self.session.is_paused();
         if playing != self.awake.is_some() {
             self.awake = if playing { Awake::hold() } else { None };
         }
         tx.wake_after(IDLE);
-        let wanted = self.list_open.then(|| self.top().rows.get(self.top().focus).map(|r| r.key.clone())).flatten();
+        let top = self.levels.top();
+        let wanted = self.list_open.then(|| top.rows.get(top.focus).map(|r| r.key.clone())).flatten();
         if self.revealed == wanted {
             return changed || self.session.is_playing();
         }
@@ -146,7 +139,7 @@ impl App {
 
     /// The list's channels, downloaded: the focus stays within them.
     fn show_list(&mut self, channels: &[Channel]) {
-        let list = &mut self.levels[0];
+        let list = self.levels.list_mut();
         list.rows = rows(channels, "l", self.language);
         list.focus = list.focus.min(list.rows.len().saturating_sub(1));
         self.version += 1;
@@ -196,7 +189,7 @@ impl App {
             Ok(candidates) => {
                 let rows = candidates.into_iter().enumerate().map(|(i, c)| signal_row(i, c, &selection)).collect();
                 let title = format!("{} · {name}", text!(self.language, "signals-title"));
-                self.levels.push(Level { kind: Kind::Signals(name), title, rows, focus: 0 });
+                self.levels.open(Level { kind: Kind::Signals(name), title, rows, focus: 0 });
                 self.version += 1;
                 self.note = Note::None;
             }

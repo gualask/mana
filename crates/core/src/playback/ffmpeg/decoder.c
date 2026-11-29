@@ -95,27 +95,35 @@ int mana_decoder_drain(MDecoder *d) {
     return r == AVERROR_EOF ? 0 : r;
 }
 
+// The size of a picture of `f`: its own rounded down to even numbers, as
+// NV12 wants.
+static void picture_size(const AVFrame *f, int *width, int *height) {
+    *width = f->width & ~1;
+    *height = f->height & ~1;
+}
+
 // 1 when a frame came out, 0 when the decoder wants more data, < 0 on error.
 int mana_decoder_receive(MDecoder *d, int *width, int *height, int64_t *pts_ns, int *samples) {
     int r = avcodec_receive_frame(d->ctx, d->frame);
     if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return 0;
     if (r < 0) return r;
-    *width = d->frame->width & ~1;
-    *height = d->frame->height & ~1;
+    picture_size(d->frame, width, height);
     *pts_ns = d->frame->best_effort_timestamp;
     *samples = d->frame->nb_samples;
     return 1;
 }
 
-// The frame received last as NV12 of its size rounded down to even numbers.
-int mana_decoder_nv12(MDecoder *d, uint8_t *luma, uint8_t *chroma) {
+// The frame received last as NV12 of its picture size, into planes whose
+// rows are `luma_stride` and `chroma_stride` bytes apart.
+int mana_decoder_nv12(MDecoder *d, uint8_t *luma, int luma_stride, uint8_t *chroma, int chroma_stride) {
     AVFrame *f = d->frame;
-    int width = f->width & ~1, height = f->height & ~1;
+    int width, height;
+    picture_size(f, &width, &height);
     d->sws = sws_getCachedContext(d->sws, f->width, f->height, f->format, width, height, AV_PIX_FMT_NV12,
                                   SWS_BILINEAR, NULL, NULL, NULL);
     if (!d->sws) return AVERROR(EINVAL);
     uint8_t *planes[4] = {luma, chroma, NULL, NULL};
-    int strides[4] = {width, width, 0, 0};
+    int strides[4] = {luma_stride, chroma_stride, 0, 0};
     int r = sws_scale(d->sws, (const uint8_t *const *)f->data, f->linesize, 0, f->height, planes, strides);
     av_frame_unref(f);
     return r < 0 ? r : 0;
