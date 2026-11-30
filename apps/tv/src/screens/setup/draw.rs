@@ -54,6 +54,7 @@ impl App {
 
     pub(in crate::screens) fn draw_setup(&mut self, r: &mut Renderer, t: &mut Text, s: f32, surface: (i32, i32), language: Language) {
         r.begin(surface.0, surface.1, BACKGROUND);
+        r.background();
         t.draw(r, 120.0 * s, 90.0 * s, 72.0 * s, TEXT, &text!(language, "settings"));
         self.draw_refresh_button(r, t, s, language);
         self.draw_language_row(r, t, s, language);

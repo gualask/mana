@@ -69,6 +69,8 @@ source-bad-pattern = { $at }: espressione non valida: { $detail }
 source-bad-selector = { $at }: selettore non valido: { $detail }
 source-wrong-output-list = { $at }: l'ultimo passo non dà una lista
 source-wrong-output-resolution = { $at }: l'ultimo passo non è `stream`, `next` o `call`
+source-wrong-output-text = { $at }: l'ultimo passo non dà un testo
+source-segment-network = { $at }: il flusso `segment` non può fare richieste
 
 source-network-error = { $at }: errore di rete
 source-access-denied = { $at }: accesso negato
@@ -90,6 +92,7 @@ live-refused-again = fonte rifiutata anche dopo { $count } nuove risoluzioni: { 
 live-refused-retried = flusso rifiutato, anche in altri { $count } tentativi: { $cause }
 live-refused-same = la fonte ridà il flusso appena rifiutato: { $cause }
 live-withdrawn = il flusso non è più tra quelli offerti dalla fonte
+live-no-picture = nessuna immagine per { $seconds } s: visione abbandonata
 playlist-invalid = playlist non valida
 playlist-not-utf8 = playlist non UTF-8
 playlist-map-without-uri = EXT-X-MAP senza URI
@@ -237,6 +240,6 @@ phone-closed-meanwhile = Impostazioni chiuse sulla TV: guarda la TV per l'esito.
 
 desktop-list-not-set = Nessuna lista: avvia Mana con --list e l'indirizzo della lista
 desktop-hint = ↑ ↓ riga · ← → pagina · Invio sceglie · Esc indietro · Spazio pausa · + − volume · M muto
-desktop-volume = Volume { $level }%
-desktop-muted = Audio disattivato
+desktop-home-hint = ↑ ↓ riga · Pag ↑ ↓ pagina · → Cerca e Impostazioni · Invio sceglie · Esc indietro · + − volume · M muto
+desktop-muted = Muto
 desktop-folder = cartella

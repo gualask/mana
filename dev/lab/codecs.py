@@ -1,9 +1,13 @@
 """Decoders used by synthetic fixture clients; no network access. AES-GCM uses Node."""
+import base64
+import codecs
 import json
 import re
 import shutil
 import struct
 import subprocess
+
+from .state import HIDE_PREFIX
 
 DECRYPT = """
 const crypto = require('node:crypto'), fs = require('node:fs');
@@ -110,3 +114,8 @@ def first_field(message, field, default=None):
 
 def rot47(value):
     return ''.join(chr((ord(c) - 33 + 47) % 94 + 33) if 33 <= ord(c) <= 126 else c for c in value)
+
+
+def unhide(value):
+    """What state.hide hid in `value`: its prefix dropped, base64, ROT13."""
+    return codecs.decode(base64.b64decode(value.removeprefix(HIDE_PREFIX)).decode(), 'rot13')

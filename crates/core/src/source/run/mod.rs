@@ -1,19 +1,21 @@
 //! Runs a checked source: its catalogue, the candidates of an item, the
-//! resolution of a candidate to the media to play. The network comes from
-//! the caller (`Fetch`), so the same runs serve the apps and the tests;
-//! limits bound every run, whatever the source asks.
+//! resolution of a candidate to the media to play, the URL of a media
+//! segment rewritten. The network comes from the caller, so the same runs
+//! serve the apps and the tests, and the segment's run has none; limits
+//! bound every run, whatever the source asks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use url::Url;
 
 use super::{Catalogue, Flow, Headers, Item, Resolve, Source, Use};
-use crate::language::{Language, Localized, display_in_english};
 use crate::net::{self, Answer};
-use crate::text;
 
+mod failure;
 mod ops;
 mod value;
+
+pub use failure::{Cause, Failure, Outcome};
 
 use value::{Scope, Value};
 
@@ -74,12 +76,15 @@ pub struct Resolved {
     pub expires_at: Option<String>,
 }
 
+/// A request answered, as the caller makes it.
+type Fetch<'a> = Box<dyn FnMut(&Request) -> Result<Answer, net::Error> + 'a>;
+
 /// Runs the flows of one source for one device.
 pub struct Engine<'a> {
     source: &'a Source,
     device: String,
-    /// The network.
-    fetch: Box<dyn FnMut(&Request) -> Result<Answer, net::Error> + 'a>,
+    /// The network; none for the `segment` flow.
+    fetch: Option<Fetch<'a>>,
     /// Whether the run must give up: the viewer moved on.
     cancelled: Box<dyn Fn() -> bool + 'a>,
     requests: usize,
@@ -95,7 +100,12 @@ impl<'a> Engine<'a> {
         fetch: impl FnMut(&Request) -> Result<Answer, net::Error> + 'a,
         cancelled: impl Fn() -> bool + 'a,
     ) -> Self {
-        Self { source, device: device.into(), fetch: Box::new(fetch), cancelled: Box::new(cancelled), requests: 0, depth: 0 }
+        Self::with(source, device, Some(Box::new(fetch)), Box::new(cancelled))
+    }
+
+    /// An engine for `source` on `device`, with the network `fetch` if any.
+    fn with(source: &'a Source, device: &str, fetch: Option<Fetch<'a>>, cancelled: Box<dyn Fn() -> bool + 'a>) -> Self {
+        Self { source, device: device.into(), fetch, cancelled, requests: 0, depth: 0 }
     }
 
     /// The source's channels or events; none without a catalogue.
@@ -224,8 +234,9 @@ impl<'a> Engine<'a> {
         if self.requests >= MAX_REQUESTS {
             return Err(Failure { outcome: Outcome::Limit, at: at.into(), cause: Cause::Problem(format!("more than {MAX_REQUESTS} requests")) });
         }
+        let Some(fetch) = &mut self.fetch else { return Err(Failure::limit(at, "no network here".into())) };
         self.requests += 1;
-        (self.fetch)(&request).map_err(|error| Failure::network(at, error))
+        fetch(&request).map_err(|error| Failure::network(at, error))
     }
 
     /// A header set by name, or a table of templates, as text.
@@ -236,6 +247,19 @@ impl<'a> Engine<'a> {
             Some(Headers::Table(table)) => table.iter().map(|(name, template)| Ok((name.clone(), scope.text(template)?))).collect(),
         }
     }
+}
+
+/// The URL to download the media segment listed at `url` from, as the
+/// `segment` flow of `source` gives it, on the device `device`. It runs
+/// without the network: validation keeps requests out of the flow, and one
+/// would fail here. Fails when the source has no such flow.
+pub fn segment(source: &Source, device: &str, url: &Url) -> Result<Url, Failure> {
+    let at = "segment";
+    let flow = source.segment.as_ref().ok_or_else(|| Failure::changed(at, "no `segment` flow".into()))?;
+    let mut engine = Engine::with(source, device, None, Box::new(|| false));
+    let inputs = BTreeMap::from([("url".to_string(), Value::Text(url.to_string()))]);
+    let text = engine.flow_value(at, flow, inputs)?.text().map_err(|detail| Failure::changed(at, detail))?;
+    Url::parse(text.trim()).map_err(|e| Failure::changed(at, format!("not a URL: {e}")))
 }
 
 /// An entry as text fields, with the `required` ones.
@@ -263,82 +287,6 @@ fn matches(when: &super::When, candidate: &Candidate) -> bool {
         && when.host.as_deref().is_none_or(|h| host == Some(h))
         && when.path.as_deref().is_none_or(|p| path == Some(p))
 }
-
-/// Why a run gave no result, and where.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Failure {
-    pub outcome: Outcome,
-    /// The flow and the step: `resolvers.envelope.key`.
-    pub at: String,
-    pub cause: Cause,
-}
-
-/// The outcomes of docs/architecture.md a run can end on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    NetworkError,
-    /// 401, 403 or 410: the server refused, the cause may be unknown.
-    AccessDenied,
-    RateLimited,
-    /// The answers no longer fit the source: a field missing, a pattern
-    /// without a match, a decryption that does not authenticate.
-    SourceChanged,
-    UnsupportedHost,
-    NoSources,
-    /// A limit of the engine reached.
-    Limit,
-    Cancelled,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Cause {
-    None,
-    Network(net::Error),
-    /// What went wrong, in English: technical, as the libraries say.
-    Problem(String),
-}
-
-impl Failure {
-    fn changed(at: &str, detail: String) -> Self {
-        Self { outcome: Outcome::SourceChanged, at: at.into(), cause: Cause::Problem(detail) }
-    }
-
-    fn limit(at: &str, detail: String) -> Self {
-        Self { outcome: Outcome::Limit, at: at.into(), cause: Cause::Problem(detail) }
-    }
-
-    fn network(at: &str, error: net::Error) -> Self {
-        let outcome = match error.status() {
-            Some(401 | 403 | 410) => Outcome::AccessDenied,
-            Some(429) => Outcome::RateLimited,
-            _ => Outcome::NetworkError,
-        };
-        Self { outcome, at: at.into(), cause: Cause::Network(error) }
-    }
-}
-
-impl Localized for Failure {
-    fn text(&self, language: Language) -> String {
-        let at = &self.at;
-        let outcome = match self.outcome {
-            Outcome::NetworkError => text!(language, "source-network-error", at = at),
-            Outcome::AccessDenied => text!(language, "source-access-denied", at = at),
-            Outcome::RateLimited => text!(language, "source-rate-limited", at = at),
-            Outcome::SourceChanged => text!(language, "source-changed", at = at),
-            Outcome::UnsupportedHost => text!(language, "source-unsupported-host", at = at),
-            Outcome::NoSources => text!(language, "source-no-sources", at = at),
-            Outcome::Limit => text!(language, "source-limit", at = at),
-            Outcome::Cancelled => text!(language, "source-cancelled", at = at),
-        };
-        match &self.cause {
-            Cause::None => outcome,
-            Cause::Network(error) => format!("{outcome}: {}", error.text(language)),
-            Cause::Problem(detail) => format!("{outcome}: {detail}"),
-        }
-    }
-}
-
-display_in_english!(Failure);
 
 #[cfg(test)]
 mod tests;

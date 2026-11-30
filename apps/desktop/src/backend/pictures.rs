@@ -5,16 +5,7 @@
 
 use mana_core::playback::ffmpeg::decoder::{Decoder, Picture};
 use rune::NativeSurface;
-use rune::native_surface::{ByteFrame, ColorInfo, Matrix, Transfer};
-
-/// Hands a picture made of bytes to the surface: copied into an IOSurface
-/// on macOS, as it is elsewhere.
-pub fn push(surface: &NativeSurface, frame: ByteFrame, id: u64) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    return surface.push(rune::native_surface::macos::PixelBuffer::from_bytes(&frame)?, id);
-    #[cfg(not(target_os = "macos"))]
-    surface.push_bytes(frame, id)
-}
+use rune::native_surface::{ColorInfo, Matrix, Transfer};
 
 /// Broadcast video: limited range, BT.709 above standard definition.
 fn color(picture: Picture) -> ColorInfo {
@@ -160,7 +151,7 @@ mod macos {
 
 #[cfg(not(target_os = "macos"))]
 mod bytes {
-    use rune::native_surface::Format;
+    use rune::native_surface::{ByteFrame, Format};
 
     use super::*;
 
@@ -175,7 +166,7 @@ mod bytes {
             let (mut luma, mut chroma) = (vec![0; w * h], vec![0; w * h / 2]);
             decoder.nv12(picture, &mut luma, w, &mut chroma, w)?;
             let frame = ByteFrame { width: picture.width, height: picture.height, format: Format::Nv12Video, color: color(picture), planes: [luma, chroma] };
-            push(surface, frame, id)
+            surface.push_bytes(frame, id)
         }
     }
 }

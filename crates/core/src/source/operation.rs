@@ -27,8 +27,10 @@ pub enum Operation {
     TextMatch { from: Template, pattern: String },
     /// Each entry of `list` made into the fields of `item`, or into what a
     /// recipe gives for it; only the entries whose fields equal `filter`
-    /// and whose fields `present` are there and not empty.
-    ListMap { list: Template, map: Mapping, filter: BTreeMap<String, Template>, present: Vec<String> },
+    /// and whose fields `present` are there and not empty, but those
+    /// whose values `except` reads (`{item.…}`) all equal the values it
+    /// gives.
+    ListMap { list: Template, map: Mapping, filter: BTreeMap<String, Template>, present: Vec<String>, except: Vec<(Template, Template)> },
     Text { template: Template },
     /// Fields made into one record, as `list.map` makes each entry's
     /// `item`: what a recipe gives for each entry of a list, when the
@@ -49,6 +51,10 @@ pub enum Operation {
     HexDecode { from: Template },
     HexEncode { from: Template },
     Rot47 { from: Template },
+    /// ASCII letters rotated by 13, everything else kept.
+    Rot13 { from: Template },
+    /// Bytes read as UTF-8 text.
+    Utf8Decode { from: Template },
     BytesXor { a: Template, b: Template },
     /// The MD5 digest, as lowercase hex.
     Md5 { from: Template },
@@ -160,6 +166,14 @@ impl Kind {
 }
 
 impl Operation {
+    /// The recipe the step runs, with `call` or as `list.map`'s mapping.
+    pub fn recipe(&self) -> Option<&str> {
+        match self {
+            Self::Call { recipe, .. } | Self::ListMap { map: Mapping::Call { recipe, .. }, .. } => Some(recipe),
+            _ => None,
+        }
+    }
+
     /// What the step gives.
     pub fn output(&self) -> Kind {
         match self {
@@ -176,7 +190,7 @@ impl Operation {
             Self::Next { .. } => Kind::Next,
             Self::HtmlAttr { .. } | Self::TextMatch { .. } | Self::Text { .. } | Self::UrlParam { .. } => Kind::Text,
             Self::UrlQueryAfter { .. } | Self::UrlSet { .. } | Self::Base64Encode { .. } | Self::HexEncode { .. } => Kind::Text,
-            Self::Rot47 { .. } | Self::Md5 { .. } | Self::Date { .. } => Kind::Text,
+            Self::Rot47 { .. } | Self::Rot13 { .. } | Self::Utf8Decode { .. } | Self::Md5 { .. } | Self::Date { .. } => Kind::Text,
         }
     }
 
@@ -207,7 +221,8 @@ impl Operation {
             Self::UrlParam { from, .. } | Self::UrlQueryAfter { from, .. } => vec![("from", from, Text)],
             Self::UrlSet { from, value, .. } => vec![("from", from, Text), ("value", value, Text)],
             Self::Base64Decode { from, .. } | Self::HexDecode { from } => vec![("from", from, Text)],
-            Self::Rot47 { from } | Self::Md5 { from } => vec![("from", from, Data)],
+            Self::Rot47 { from } | Self::Rot13 { from } | Self::Md5 { from } => vec![("from", from, Data)],
+            Self::Utf8Decode { from } => vec![("from", from, Bytes)],
             Self::BytesXor { a, b } => vec![("a", a, Bytes), ("b", b, Bytes)],
             Self::AesDecrypt { key, iv, data, aad, .. } => {
                 let mut p = vec![("key", key, Data), ("iv", iv, Data), ("data", data, Bytes)];

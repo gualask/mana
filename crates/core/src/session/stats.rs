@@ -2,6 +2,7 @@
 //! keep each for itself.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::reopen::{MAX_REOPENINGS, PAUSES};
 use crate::source;
@@ -68,6 +69,8 @@ pub enum Failure {
     Thread(String),
     /// A source gave nothing to play: no candidate, or none that resolved.
     Source(source::run::Failure),
+    /// The live stream showed no new picture for this long.
+    NoPicture(Duration),
 }
 
 impl From<playback::Error> for Failure {
@@ -92,6 +95,7 @@ impl Localized for Failure {
             Self::Withdrawn => text!(language, "live-withdrawn"),
             Self::Thread(detail) => detail.clone(),
             Self::Source(failure) => failure.text(language),
+            Self::NoPicture(limit) => text!(language, "live-no-picture", seconds = limit.as_secs()),
         }
     }
 }
@@ -122,6 +126,11 @@ impl Shared {
     /// Where a viewing paused stands: it plays nothing until resumed.
     pub fn paused() -> Self {
         Self { ended: Mutex::new(Some(State::Paused)), ..Self::default() }
+    }
+
+    /// Where the decoder has presented, in ms.
+    pub(super) fn presented(&self) -> Option<i64> {
+        self.playback.lock().unwrap().presented_ms
     }
 
     pub fn merge(&self, name: &str, quality: Quality) -> Stats {

@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 from dev.lab.server import Lab
 from dev.lab.state import TTL, UA, crypto
 
-from dev.lab.codecs import decode_envelope, extract_embedded_streams, decode_binary, first_field, rot47
+from dev.lab.codecs import decode_envelope, extract_embedded_streams, decode_binary, first_field, rot47, unhide
 
 
 class Elements(HTMLParser):
@@ -234,6 +234,17 @@ class LabTests(unittest.TestCase):
         signed_url = urlunsplit(parts._replace(path='/token-' + token + parts.path))
         self.assert_hls_chain(signed_url, self.lab.state.headers())
         self.assert_http_error(signed_url.replace(token, token[:-1] + 'b'), 403, 'invalid_session', self.lab.state.headers())
+
+    def test_17_moved_segments_hide_their_location(self):
+        playlist_url = self.origins['media'] + '/moved/index.m3u8'
+        raw, _ = self.fetch(playlist_url)
+        listed = [line for line in raw.decode().splitlines() if line and not line.startswith('#')]
+        self.assertGreater(len(listed), 1)
+        segment_url = urljoin(playlist_url, listed[0])
+        self.assert_http_error(segment_url, 484)
+        query = parse_qs(urlsplit(segment_url).query)
+        data, _ = self.fetch('http://' + unhide(query['origin'][0]) + unhide(query['path'][0]))
+        self.assertEqual(data[0], 0x47, 'MPEG-TS sync byte missing')
 
     def test_10_generated_configs(self):
         with tempfile.TemporaryDirectory(prefix='stream-lab-config-') as directory:

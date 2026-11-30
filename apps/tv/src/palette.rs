@@ -8,5 +8,5 @@ pub const FOCUS: u32 = 0x2d6cdf;
 pub const TEXT: u32 = 0xf2f4f8;
 pub const MUTED: u32 = 0x9aa3b5;
 pub const ERROR: u32 = 0xff7a7a;
-/// What went well, as a list saved.
-pub const OK: u32 = 0x8fe3a0;
+/// What went well, as a list saved, and the time of an event under way.
+pub const OK: u32 = mana_core::look::GREEN;

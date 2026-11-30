@@ -257,7 +257,7 @@ pub(super) fn starts(channel: &Channel, now: i64) -> Option<String> {
 
 /// The colour of an event's time: that of a live stream once it started.
 pub(super) fn time_colour(channel: &Channel, now: i64) -> Color {
-    if channel.starts_at.is_some_and(|at| at <= now) { OK } else { MUTED }
+    if channel.started(now) { OK } else { MUTED }
 }
 
 #[cfg(test)]

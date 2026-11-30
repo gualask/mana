@@ -1,7 +1,9 @@
-//! The window's state: the levels of the list (levels.rs) and what the
-//! keys do with them (keys.rs); what the threads bring, the list, a
-//! folder's events, an event's signals, the logos (logos.rs); what plays,
-//! through the core's viewing session; and what the status says.
+//! The window's state: the home screen while nothing plays, the video
+//! with the list over it while something does; the levels of the list
+//! (levels.rs) and what the keys do with them (keys.rs); what the threads
+//! bring, the list, a folder's events, an event's signals, the logos
+//! (logos.rs); what plays, through the core's viewing session; and what the
+//! status says.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -10,10 +12,11 @@ use mana_core::catalog::Channel;
 use mana_core::catalog::folder::Folders;
 use mana_core::catalog::update::{self, Outcome, Updater};
 use mana_core::language::{Language, Localized};
+use mana_core::look;
 use mana_core::session::{Candidates, Program, Session, chosen_at_once};
 use mana_core::source::Selection;
 use mana_core::text;
-use rune::{NativeSurface, Tx};
+use rune::{NativeSurface, Pixels, Tx};
 use url::Url;
 
 mod keys;
@@ -31,7 +34,7 @@ use crate::backend::{self, Volume};
 /// the window themselves: since anomalyco/rune#1141 was fixed, every picture
 /// pushed at 50 fps is drawn without the window asking for frames.
 const IDLE: Duration = Duration::from_millis(100);
-/// How long the status says the volume after it changed.
+/// How long the volume's bar shows after the volume changed.
 const VOLUME_SHOWN: Duration = Duration::from_secs(2);
 
 /// What the status says, kept as it happened: it reads in the language of
@@ -49,10 +52,23 @@ pub enum Note {
     NotStarted(mana_core::session::Failure),
 }
 
+/// What has the focus on the home screen: a row, or one of the buttons
+/// at the top right, reached with right as on the TV.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Focus {
+    Rows,
+    Search,
+    Settings,
+}
+
 pub struct App {
     pub surface: NativeSurface,
+    /// The background of the screens without a video.
+    pub background: Pixels,
     pub language: Language,
     pub levels: Levels,
+    pub focus: Focus,
+    /// The list is open over the video.
     pub list_open: bool,
     /// Changes with every change of rows: Rune reads the keys of virtual
     /// rows again only then.
@@ -71,24 +87,37 @@ pub struct App {
     awake: Option<Awake>,
 }
 
+/// What the home screen says first: that no list is chosen, or that the
+/// chosen one is on its way while there is no copy of it.
+fn first_note(chosen: bool, rows: &[Row]) -> Note {
+    match () {
+        _ if !chosen => Note::ListNotSet,
+        _ if rows.is_empty() => Note::ListDownloading,
+        _ => Note::None,
+    }
+}
+
 impl App {
     pub fn new(data: &Path, list: Option<Url>, language: Language) -> Self {
         let (surface, volume) = (NativeSurface::new(), Volume::default());
-        let (saved, updater) = Updater::start(data, list);
+        // The list given at start is chosen, as the phone chooses it on the
+        // TV: once downloaded, it is the one of the next starts too.
+        let (saved, mut updater) = Updater::start(data, None);
+        let given = list.map(|url| updater.change(url)).is_some();
         let rows = saved.as_deref().map(|channels| rows(channels, "l", language)).unwrap_or_default();
-        let note = match () {
-            _ if updater.url().is_none() => Note::ListNotSet,
-            _ if rows.is_empty() => Note::ListDownloading,
-            _ => Note::None,
-        };
+        let note = first_note(updater.url().is_some() || given, &rows);
+        let (picture, background) = (look::background(), Pixels::new());
+        background.set(picture.width, picture.height, picture.rgba);
         Self {
             session: Session::new(backend::open(surface.clone(), volume.clone())),
             surface,
+            background,
             volume,
             volume_changed: None,
             language,
             levels: Levels::new(rows),
-            list_open: true,
+            focus: Focus::Rows,
+            list_open: false,
             version: 0,
             revealed: None,
             updater,
@@ -100,23 +129,46 @@ impl App {
         }
     }
 
+    /// Whether the home screen shows, nothing playing.
+    pub fn home(&self) -> bool {
+        !self.session.is_playing()
+    }
+
+    /// Whether the rows show: on the home screen, or over the video.
+    pub fn rows_shown(&self) -> bool {
+        self.home() || self.list_open
+    }
+
     /// Takes what the threads brought and keeps the focused row in view;
     /// whether the window must be drawn again.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
-        let changed = self.take_list() | self.take_folders() | self.take_signals() | self.logos.take();
-        if self.list_open {
+        let mut changed = self.take_list() | self.take_folders() | self.take_signals() | self.logos.take();
+        // The volume's bar goes once its time is up.
+        changed |= self.volume_changed.take_if(|at| at.elapsed() >= VOLUME_SHOWN).is_some();
+        if self.rows_shown() {
             let top = self.levels.top();
             self.logos.want(&top.rows, top.focus);
         }
+        self.keep_awake();
+        tx.wake_after(IDLE);
+        self.reveal_focus(tx) || changed || self.session.is_playing()
+    }
+
+    /// Keeps the display awake while a video plays, not while it is paused.
+    fn keep_awake(&mut self) {
         let playing = self.session.is_playing() && !self.session.is_paused();
         if playing != self.awake.is_some() {
             self.awake = if playing { Awake::hold() } else { None };
         }
-        tx.wake_after(IDLE);
+    }
+
+    /// Scrolls the focused row into view when the rows show and it moved;
+    /// whether it did.
+    fn reveal_focus(&mut self, tx: &mut Tx) -> bool {
         let top = self.levels.top();
-        let wanted = self.list_open.then(|| top.rows.get(top.focus).map(|r| r.key.clone())).flatten();
+        let wanted = self.rows_shown().then(|| top.rows.get(top.focus).map(|r| r.key.clone())).flatten();
         if self.revealed == wanted {
-            return changed || self.session.is_playing();
+            return false;
         }
         if let Some(key) = &wanted {
             tx.scroll_into_view(key.clone());
@@ -204,18 +256,14 @@ impl App {
         self.volume_changed = Some(Instant::now());
     }
 
-    /// Whether the volume changed a moment ago: the status says it.
+    /// Whether the volume changed a moment ago: its bar shows.
     pub fn volume_shown(&self) -> bool {
         self.volume_changed.is_some_and(|at| at.elapsed() < VOLUME_SHOWN)
     }
 
-    /// The status line: the volume just changed, else the note, else the
-    /// viewing's state.
+    /// The status line: the note, else the viewing's state.
     pub fn status(&self) -> Option<String> {
         let language = self.language;
-        if self.volume_shown() {
-            return Some(self.volume_text());
-        }
         Some(match &self.note {
             Note::ListDownloading => text!(language, "home-list-downloading"),
             Note::ListUnavailable(reason) => text!(language, "home-list-unavailable", reason = reason.text(language)),
@@ -228,15 +276,6 @@ impl App {
             Note::NotStarted(failure) => failure.text(language),
             Note::None => self.session.stats()?.state.text(language),
         })
-    }
-
-    /// The volume as the status says it: muted, or its level.
-    fn volume_text(&self) -> String {
-        if self.volume.muted() {
-            text!(self.language, "desktop-muted")
-        } else {
-            text!(self.language, "desktop-volume", level = self.volume.level())
-        }
     }
 
     /// What plays, by name.

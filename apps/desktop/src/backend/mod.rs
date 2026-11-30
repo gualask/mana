@@ -19,7 +19,6 @@ use clock::Clock;
 use video::Video;
 
 pub use audio::Volume;
-pub use pictures::push;
 
 /// A new backend showing on `surface` for each decoder the feeder loads,
 /// its audio at `volume`.

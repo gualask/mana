@@ -257,6 +257,7 @@ impl App {
             && let Some(search) = &self.search
         {
             r.begin(surface.0, surface.1, BACKGROUND);
+            r.background();
             search.draw(r, t, s, &mut self.hits, language);
         } else if !self.session.is_playing() {
             self.draw_home(r, t, s, surface, language);

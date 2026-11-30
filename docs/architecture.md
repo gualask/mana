@@ -103,12 +103,13 @@ The split of the recipes and a synthetic example are described in the
 
 | Module | Owns | Change it isolates |
 |---|---|---|
-| `session` | The current viewing, one at a time; the candidates of a source's item, asked for on a thread of their own, and the one the viewer chose, or the item's only one, resolved and played; reopening, and giving a refused stream anew, with their limits; the viewing state (`State`) and what the screens show of it, merged for the clients | Viewing rules shared between clients |
-| `live` | The stream to play at a known URL (`Playable`: a `.stream` file, a channel's URL, a source's resolution), HLS client; reports interruptions without deciding | Stream protocols and formats |
-| `source` | Source files: their contract, the vocabulary of their steps and the checks before use; the engine that runs them, with its limits and outcomes, the network given by the caller | Providers, written as data |
+| `session` | The current viewing, one at a time; the candidates of a source's item, asked for on a thread of their own, and the one the viewer chose, or the item's only one, resolved and played; reopening, and giving a refused stream anew, with their limits; where the segments of a source's stream are downloaded, from its `segment` flow, for the first resolution and every renewal; the viewing state (`State`) and what the screens show of it, merged for the clients | Viewing rules shared between clients |
+| `live` | The stream to play at a known URL (`Playable`: a `.stream` file, a channel's URL, a source's resolution), HLS client; where each media segment is downloaded, through the `SegmentUrl` port the session fills from the source, asked once per segment, the listed URL when it gives none; reports interruptions without deciding | Stream protocols and formats |
+| `source` | Source files: their contract, the vocabulary of their steps and the checks before use; the engine that runs them, with its limits and outcomes, the network given by the caller, none for the `segment` flow | Providers, written as data |
 | `playback` | Demux with FFmpeg, timeline, pacing on the presented frame, silence; `Backend` and `Input` ports | Media formats and each client's decoders |
 | `catalog` | Channel lists as models for the UI, each channel with the source to play or the reason why it cannot be played; saved copy and update of the list from a URL, with queued downloads and the URL chosen by the user, accepted only if the list is valid TOML; logo thumbnails, downloaded once and kept on disk; device identifier | List formats and their lifecycle |
 | `net` | TLS and roots, timeouts, User-Agent, responses rejected beyond the limit set by the reader (playlists, keys and segments in `live::hls`), URLs without tokens in the log; headers and CA of the single source, with credentials sent only to the origins the source names; maximum length of a value in a request line (`MAX_LINE_VALUE`), for URLs and headers | HTTP transport |
+| `look` | What the screens of both apps share of their look: the background of the screens without a video, made by [background.py](../tools/art/background.py), and the green of what is under way (`GREEN`) | The look common to the apps |
 | `language` | English and Italian: the language in use, from the viewer's choice kept in the data folder, else the TV's locale code, else English; the Fluent catalogs with every text the apps show (`en.ftl`, `it.ftl`, built into the binary) and `text!`, which reads them; `Localized`, which every error shown on a screen implements, each in the module that owns it, its `Display` the English text for the log | Languages of the interface and their texts |
 | `apps/tv` | Composition, screens (their texts in the core's catalogs), SDL, Starfish backend, reading the TV's locale (luna on webOS, `LC_ALL`, `LC_MESSAGES` or `LANG` on the desktop build), settings file, page for the phone, automated trials | Remote control, screens and webOS integration |
 
@@ -135,11 +136,11 @@ stores.
 ```text
 apps → session → live → playback (Input port only)
              → playback
-apps → playback (Backend port), catalog, net
+apps → playback (Backend port), catalog, look, net
 catalog → live (playable), source, net
-session → source
+session → source, net
 apps, catalog, live, net, playback, session, source → language
-apps, catalog, language, live, playback, session → log
+apps, catalog, language, live, playback, session, source → log
 live, source → net
 live, playback → adts
 ```
@@ -167,15 +168,16 @@ Tree of the crates; the other folders of the repository are described in
 
 ```text
 Cargo.toml                  # workspace
-crates/core/                # mana-core: no UI and no platform dependency
+crates/core/                # mana-core: no platform dependency; of the screens, only their texts and shared look
   build.rs                  # shim and FFmpeg: bundled for the TV, MANA_FFMPEG or Homebrew on the desktop
   src/
-    session/                # viewing, reopening (reopen.rs, its policy and budget in reopen/policy.rs), viewing state and merged statistics (stats.rs)
+    session/                # viewing, its guard against 30 s without pictures (guard.rs), reopening (reopen.rs, its policy and budget in reopen/policy.rs), viewing state and merged statistics (stats.rs)
     live/                   # playable.rs (a stream to play), hls/ (playlist, openings, downloader, variant choice, progress, stream to the demuxer, segments, AES-128 decryption, packed audio, continuous TS stream, MPEG-TS packets)
     playback/               # ports, demux, reader (demux thread), feeder/ (one opening, feeding, presentation), timeline, silence, ffmpeg/ (wrapper, and the C shim: shim.c with probe.c and mp4.c, transcoder.c for MPEG audio to AAC), fake.rs for the tests
-    source/                 # source files: contract and reading (mod.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs), engine (run/: flows and limits, values and templates, operations, with the formats they read and AES in ops/)
-    catalog/                # channels, M3U lists, TOML list (list.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), folders of the sources' catalogues (folder.rs), search by name (search.rs), logo thumbnails kept on disk (logos.rs), device identifier
+    source/                 # source files: contract (mod.rs), reading (reading.rs), templates (template.rs), errors (error.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs, recipe calls in validate/calls.rs), engine (run/: flows and limits, failures, values and templates, operations, with list.map, the formats they read and AES in ops/)
+    catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), folders of the sources' catalogues (folder.rs), search by name (search.rs), logo thumbnails kept on disk (logos.rs), device identifier
     language/               # Fluent catalogs (en.ftl, it.ftl) and text! (mod.rs), the viewer's choice and the language in use (choice.rs); tests.rs checks the catalogs against every text! in the workspace
+    look.rs                 # the background of the screens without a video, shared by both apps (look/background.png)
     net.rs, log.rs, adts.rs, clock.rs (local time of events, with clock.c), files.rs (files of the data folder written whole)
 apps/
   tv/                       # mana-tv, binary `mana`
@@ -188,7 +190,7 @@ apps/
       platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
-  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys and logos in app/), drawing (view.rs), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
+  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys and logos in app/), drawing of the home screen and of the video with the list over it (view.rs), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
 ```
 
 `session` exists because two clients, the TV and the automated trials, and
@@ -227,7 +229,7 @@ The desktop app will be distributed for macOS, Windows and possibly Linux:
   platform, given with `MANA_FFMPEG`, with the components of the
   [TV build](../tools/webos/ffmpeg.py) plus the video decoders.
 - **Interface fixtures** (M3U lists, `.stream` files pointing to the lab,
-  local logos) in `dev/fixtures/`, shared by desktop and TV.
+  local logos) will be in `dev/fixtures/`, shared by desktop and TV.
 
 Constraints found in the trial with Rune:
 
@@ -249,8 +251,11 @@ Constraints found in the trial with Rune:
   first the one longest away from the focus, which comes back from the copy
   on disk
   ([logos.rs](../apps/desktop/src/app/logos.rs));
-- Rune does not provide the presentation time: the presented position of the
-  desktop backend comes from the audio clock;
+- Rune reports when the window's frames reach the screen
+  (`App::on_frame_presented`, on macOS Metal, Windows DXGI and Wayland with
+  `wp_presentation`, not on X11), not when a picture sent to `NativeSurface`
+  does: the presented position of the desktop backend comes from the audio
+  clock;
 - Rune's built-in `Player` is of no use: it uses AVFoundation and Media
   Foundation, does not exist on Linux and does not accept Mana's byte stream.
 
@@ -271,10 +276,12 @@ format may need support in `playback` and in the backend. Adding a value to
 a source does not enable a codec on the TV.
 
 Reading rejects a source that uses an operation this version does not have,
-or breaks a rule of the contract, before it is used. An update will replace
-a source only after full validation; a wrong source will not delete the last
-valid one. The current session keeps the source it started with; a new
-session uses the new one. Binary plugins stay out: a capability missing from
+or breaks a rule of the contract, before it is used: its channels and its
+folder stay in the list as unavailable, with the reason, and the rest of
+the list is used. There is no compatibility layer between versions: a
+source that uses a new operation or field is published only once the app
+that reads it is installed. The current session keeps the source it started
+with; a new session uses the new one. Binary plugins stay out: a capability missing from
 the vocabulary is a new operation in a new version of the app. Sources
 arrive with the channel list, from the URL the user chooses on the phone
 ([Channel list](channel-list.md)).

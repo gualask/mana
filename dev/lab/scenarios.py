@@ -5,7 +5,7 @@ import secrets
 import time
 from urllib.parse import urlencode
 from . import binary
-from .state import UA
+from .state import UA, hide
 
 # The longest wait /faults/slow grants, in seconds.
 SLOW_LIMIT = 10
@@ -145,6 +145,8 @@ def media(state, path, query, headers, method, body):
         return document(405, {'code': 'method_not_allowed'})
     if path == '/denied.m3u8':
         return document(403, {'code': 'synthetic_denial'})
+    if path.startswith('/moved/'):
+        return moved(state, path[len('/moved/'):])
     channel = re.match(r'/(live\d*)/', path)
     if channel and channel[1] in state.channels:
         return live(state, state.channels[channel[1]], path[channel.end():], headers, query)
@@ -158,6 +160,22 @@ def media(state, path, query, headers, method, body):
             return document(403, {'code': error})
     name = session[2] if session else path.split('/')[-1]
     return clip_file(state, name, query if protected else None)
+
+
+def moved(state, name):
+    """The clip's media playlist with every segment listed at a URL that
+    answers 484, its real location hidden in the query, as a CDN that moved
+    its segments does (docs/hls-cases.md); the listed URLs themselves."""
+    if name != 'index.m3u8':
+        return 484, 'text/plain', b'Not Found', {}
+    media = state.origins['media']
+    def listed(line):
+        if not line or line.startswith('#'):
+            return line
+        hidden = {'origin': hide(media.split('://', 1)[1]), 'path': hide('/public/' + line)}
+        return 'dead/' + line + '?' + urlencode(hidden)
+    playlist = (state.media_dir / 'index.m3u8').read_text()
+    return text(200, '\n'.join(map(listed, playlist.splitlines())) + '\n', 'application/vnd.apple.mpegurl')
 
 
 def clip_refusal(state, query, headers, session):

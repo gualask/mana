@@ -119,6 +119,9 @@
         ],
         "additionalProperties": false
       }
+    },
+    "segment": {
+      "$ref": "#/$defs/flow"
     }
   },
   "required": [
@@ -391,6 +394,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "except": {
+              "$ref": "#/$defs/templates"
             }
           },
           "required": [
@@ -653,6 +659,46 @@
             },
             "op": {
               "const": "rot47"
+            },
+            "from": {
+              "$ref": "#/$defs/template"
+            }
+          },
+          "required": [
+            "id",
+            "op",
+            "from"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/step_id"
+            },
+            "op": {
+              "const": "rot13"
+            },
+            "from": {
+              "$ref": "#/$defs/template"
+            }
+          },
+          "required": [
+            "id",
+            "op",
+            "from"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/step_id"
+            },
+            "op": {
+              "const": "utf8.decode"
             },
             "from": {
               "$ref": "#/$defs/template"

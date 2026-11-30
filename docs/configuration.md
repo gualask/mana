@@ -53,6 +53,7 @@ User-Agent = "StreamLab/1"
 [resolve]                   # required: input.candidate → stream or next candidate
 [resolvers.<name>]          # chosen by the routes of resolve
 [recipes.<name>]            # inputs = [...], run with `call`
+[segment]                   # optional: input.url       → text, where to download a media segment
 ```
 
 A flow is a list of `steps`. `catalogue` may instead list `items` written in
@@ -77,7 +78,8 @@ so a cycle cannot be written inside a flow. Parameters are templates:
 
 - `{step}`, `{step.a.b.0}` into a JSON value or a record, `{input.item.id}`,
   `{input.candidate.url}`, `{input.device}` (the app's device UUID, in
-  every flow), `{item.x}` inside `list.map`;
+  every flow but `segment`, whose only input is `{input.url}`), `{item.x}`
+  inside `list.map`;
 - a field whose name has other characters than letters, digits, `-` and
   `_` is quoted: `{config."common:web:client"}`;
 - a reference may hold another, resolved first: `{pool.{order.0}}`;
@@ -85,7 +87,9 @@ so a cycle cannot be written inside a flow. Parameters are templates:
   `.header.Name` and `.url` (after redirects);
 - a template that is one reference keeps the value's kind (bytes, a list…);
   any other template is text, with the values inserted as they are: a
-  signed URL is never re-encoded or truncated, and bytes are read as UTF-8.
+  signed URL is never re-encoded or truncated. Bytes go into a text through
+  `utf8.decode` or an encoding ([validation](#validation)); a value whose
+  kind shows only when it runs, from JSON or Protobuf, is read as UTF-8.
   `{x|component}` percent-encodes a value as one URL component;
 - a `{` not followed by a letter or `_` is text, so a JSON body needs no
   escaping.
@@ -107,7 +111,7 @@ There is no conditional between steps: choices live only in routes.
 | `nextflight` | text → JSON | `from`, `key`: the value after `"key":` in the payloads pushed to `self.__next_f` |
 | `protobuf` | bytes → record (field number → values; an absent field is an empty list, as in Protobuf) | `from` |
 | `text.match` | text → text | `from`, `pattern` (one group) |
-| `list.map` | list → list | `list`; `item` (each field a template, `{ from, pattern }`, or `{ from, format, zone }` as `date` reads it), or `call` and `input` to make each entry the result of a recipe (`{item}` is the entry); `where` (fields equal to templates); `present` (fields there and not empty); an entry the mapping cannot read (a field missing, a recipe failing on its data) is left out, and the step fails only when every entry is |
+| `list.map` | list → list | `list`; `item` (each field a template, `{ from, pattern }`, or `{ from, format, zone }` as `date` reads it), or `call` and `input` to make each entry the result of a recipe (`{item}` is the entry); `where` (fields equal to templates); `present` (fields there and not empty); `except` (paths into the entry, `.` between names as after `{item.`, with the value that leaves it out: `{ "4.0" = "10000" }` leaves out a finished event, and keeps one without the value); an entry the mapping cannot read (a field missing, a recipe failing on its data) is left out, and the step fails only when every entry is |
 | `text` | → text | `template` |
 | `record` | → item fields | `fields`, each as an `item` field of `list.map`: the record a recipe gives for each entry of `list.map` with `call`, when its fields are nested deeper than a template over the entry reaches |
 | `date` | text → text | `from`, `format` (`%Y %m %d %H %M %S` and text, or `unix`, `unix_ms`), `zone` (`+08:00`, UTC when absent): the instant as RFC 3339 in UTC, as an item's `starts_at` |
@@ -117,6 +121,8 @@ There is no conditional between steps: choices live only in routes.
 | `base64.decode` / `base64.encode` | text ↔ bytes | `from`, `alphabet` (`standard`, `url`), `padding = false` to encode without `=` |
 | `hex.decode` / `hex.encode` | text ↔ bytes | `from` |
 | `rot47` | text → text | `from` |
+| `rot13` | text → text: ASCII letters rotated, everything else kept | `from` |
+| `utf8.decode` | bytes → text, failing on bytes that are not UTF-8 | `from` |
 | `bytes.xor` | bytes, bytes → bytes | `a`, `b` |
 | `md5` | text/bytes → hex text | `from` |
 | `aes.decrypt` | bytes → bytes | `mode` (`gcm`, `ctr`, `cbc`), `key` and `iv` (bytes, or text as UTF-8), `data`, `aad` (gcm) |
@@ -152,7 +158,8 @@ rejects, naming the flow and the step:
 - a pattern without exactly one group, a selector lol_html does not accept;
 - a flow whose last step cannot give its result: a list with `id` (and
   `title` for a catalogue, also in the `record` a `list.map` recipe ends
-  on), or a stream, a next candidate or a `call`.
+  on), a stream, a next candidate or a `call`, or a text for `segment`;
+- an `http` step in the `segment` flow, or in any recipe it calls.
 
 The [JSON Schema](../schemas/source.schema.json) describes the structure
 for editors; the rules beyond it are the Rust validation's.
@@ -179,6 +186,29 @@ itself is a limit.
 The engine does not check the media: whether the stream plays is the
 player's to say, and choosing another candidate when it does not is the
 viewer's ([Channel list](channel-list.md#playing-a-channel-with-a-source)).
+
+### Segments
+
+A source whose playlists list their media segments at a URL that no longer
+serves them, with the real one in the query, rewrites each one with a
+`segment` flow ([lab-moved](../config/examples/lab-moved.toml)). Its only
+input is `{input.url}`, the segment's absolute URL after the playlist's
+base, and its last step gives the URL to download, as text. It runs on the
+download's thread, once per segment before its first attempt, without the
+network (`run::segment`): the retries go to the same URL, and a run costs
+a few hundred bytes of text against a segment of about 1 MB.
+
+It applies to the media segments of every media playlist of the stream:
+the video variant, after switches too, and the separate audio rendition,
+also after the stream is resolved again. Playlists, AES keys,
+initialization sections and continuous streams are downloaded as listed.
+The headers are the stream's: credentials go only to the origins the source
+names, which a rewritten host is not. When the flow fails (a parameter
+missing, a decoding failing, a text that is not a URL), the segment is
+downloaded where it is listed, logged with `debug!` only; when the
+rewritten URL fails, the segment's usual rules apply, and the listed URL is
+not tried. The players compared give the application the same hook
+([HLS live edge cases](hls-cases.md#segments-and-network)).
 
 ## Composable resolvers
 

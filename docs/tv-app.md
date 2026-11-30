@@ -266,12 +266,13 @@ playlist does not advance for 3.5 target durations (including because the
 numbering restarted lower), and when the pipeline fails, for example shows
 no frames for 15 s. Reopening reuses the variant playlists already read: on
 RaiPlay the master's token expires after 150 s, that of the playlists and
-segments after 24 h. If a playlist or a segment answers 401, 403 or 410
-(expired token), a channel with a source is instead resolved again, and one
-with a URL tried again a few times
+segments after 24 h. If a playlist or a segment answers a 4xx other than
+404, 408 and 429 (expired token, URL no longer served), a channel with a
+source is instead resolved again, and one with a URL tried again a few times
 ([HLS live edge cases](hls-cases.md#errors-and-fallback)). Pipeline failures
 and new resolutions are allowed at most 6 times in 5 minutes, then playback
-closes with the error.
+closes with the error; whatever the cause, a viewing that shows no new
+picture for 30 s closes too.
 
 Play or Pause on the remote (`AUDIOPLAY` 261 and `PAUSE` 72, what SDL makes
 of Linux's `KEY_PLAY`, `KEY_PLAYPAUSE` and `KEY_PAUSE`; the space bar on the

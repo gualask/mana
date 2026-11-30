@@ -1,4 +1,5 @@
 use super::*;
+use crate::language::{Language, Localized};
 
 const LIST: &str = r#"
 # Unknown sections and fields are for later versions.
@@ -268,4 +269,24 @@ source = "events"
             "inclusion: one of `m3u` and `source` is needed",
         ]
     );
+}
+
+#[test]
+fn the_folder_of_a_broken_source_is_unavailable_with_the_reason() {
+    let text = r#"
+[sources.newer]
+catalogue = { items = [{ id = "a", title = "A" }] }
+[[sources.newer.resolve.steps]]
+id = "code"
+op = "eval"
+
+[[include]]
+source = "newer"
+"#;
+    let list = parse(text, || None).unwrap();
+    let broken = source::Error::UnsupportedOperation { at: "resolve.code".into(), op: "eval".into() };
+    let [Entry::Channel(channel)] = list.entries.as_slice() else { panic!("{:?}", list.entries) };
+    assert_eq!(channel.name.as_deref(), Some("newer"));
+    assert_eq!(channel.play, Err(ChannelError::BrokenSource { name: "newer".into(), error: broken }));
+    assert!(list.skipped.is_empty(), "{:?}", list.skipped);
 }

@@ -28,10 +28,12 @@ cargo run -p mana-desktop --release -- --list https://lists.example/list.toml
 ```
 
 The URL is kept in the app's data folder (`~/Library/Application
-Support/Mana` on macOS) and used from then on. Keys: Enter opens the list
-and chooses; Esc over a video shows the list where it was left (the
-signals of the event playing), then goes back a level, then hides it; the
-arrows move by a row or a page.
+Support/Mana` on macOS) and used from then on. The app opens on a home
+screen, as the TV does, and its keys are the remote's: the arrows move by
+a row, Page Up and Page Down by a page, right goes to «Search» and
+«Settings»; Enter chooses, and over a video opens the list, where left and
+right move by a page; Esc goes back a level, hides the list, then stops
+the video.
 
 ## Lab
 
@@ -58,7 +60,7 @@ source of `config/examples/`, and every case of `config/examples/rejected/`
 against the rule it breaks; the
 [player e2e tests](local-lab.md#player-e2e-tests) start the lab, so
 `cargo test` needs its [requirements](local-lab.md#start-and-playback). The
-16 lab tests decode with FFmpeg without remote services. Examples and tests use only
+lab tests decode with FFmpeg without remote services. Examples and tests use only
 loopback and `.invalid` or `.example` domains. For the TV, the package is
 what counts: `tools/webos/package.py` stops if the build does not pass its
 [checks](tv-app.md#package-checks).
@@ -72,9 +74,9 @@ apps/desktop/             desktop app, alpha (`mana-desktop`): Rune window, back
 config/examples/          source files of the lab's chains; rejected/: one case per validation rule
 schemas/                  JSON Schema of the source files, for editors
 tools/webos/              build, checks, package and installation for the TV
+tools/art/                the background of the screens without a video (background.py makes crates/core/src/look/background.png)
 dev/lab/                  server, generated media and standalone test clients
 dev/tv/                   tests on the TV: clips, sync, channels, live streams, screenshots, CPU profile and costs
-dev/checks/               configuration validators
 docs/                     documentation and work list
 private/                  not versioned: FFmpeg and firmware database for the TV, lab
 dist/                     not versioned: IPK package and FFmpeg source

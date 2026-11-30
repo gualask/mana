@@ -122,3 +122,15 @@ fn logged_paths_leave_out_tokens() {
     assert_eq!(loggable_path(&url), "/hls/live/rai1_2400/…/chunklist.m3u8");
     assert_eq!(loggable(&url), "cdn.invalid/hls/live/rai1_2400/…/chunklist.m3u8");
 }
+
+#[test]
+fn a_4xx_refuses_the_url_but_those_that_ask_to_try_again() {
+    let url = Url::parse("https://cdn.invalid/token-x/segment.ts").unwrap();
+    let refused = |code| Error::with_status(&url, code).is_refused();
+    for code in [400, 401, 403, 410, 451, 484] {
+        assert!(refused(code), "{code}");
+    }
+    for code in [404, 408, 429, 500, 503, 302] {
+        assert!(!refused(code), "{code}");
+    }
+}

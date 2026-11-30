@@ -1,0 +1,28 @@
+# The segment flow runs for every segment, without the network: a recipe it
+# calls makes no request either.
+id = "rejected"
+name = "A case to reject"
+
+[[resolve.steps]]
+id = "stream"
+op = "stream"
+url = "http://127.0.0.1:8783/public/master.m3u8"
+
+[recipes.ask]
+inputs = ["url"]
+
+[[recipes.ask.steps]]
+id = "answer"
+op = "http"
+url = "{input.url}"
+
+[[recipes.ask.steps]]
+id = "text"
+op = "text"
+template = "{answer.text}"
+
+[[segment.steps]]
+id = "asked"
+op = "call"
+recipe = "ask"
+input = { url = "{input.url}" }

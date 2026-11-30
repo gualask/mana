@@ -16,16 +16,17 @@ use super::progress::{Progress, reload_wait, stuck};
 use super::segment::{self, Segments};
 use super::stream::{Chunk, POLL, Sender, Stop};
 use crate::live::Interruption;
+use crate::live::playable::SegmentUrl;
 use crate::log::{debug, log};
 use crate::net::{self, Client};
-use failure::Failures;
 pub(super) use failure::Failure;
 
 mod failure;
+mod retry;
 
-const RETRY_DELAY: Duration = Duration::from_secs(1);
 /// Attempts on one segment before it is skipped; playlists are retried for
-/// as long as playback lasts, as a TV keeps trying a lost channel.
+/// as long as playback lasts, as a TV keeps trying a lost channel, until
+/// the viewing's guard gives it up (session/guard.rs).
 const SEGMENT_PATIENCE: Patience = Patience { attempts: 3, within: Duration::MAX };
 
 /// A media playlist and when its download started.
@@ -42,16 +43,23 @@ pub(super) struct Downloader {
     /// The variants to switch between, when following a master playlist's
     /// video.
     ladder: Option<Arc<Mutex<Ladder>>>,
+    /// Where to download each media segment, when not where it is listed.
+    segment_url: Option<SegmentUrl>,
 }
 
 impl Downloader {
     pub(super) fn new(client: Client, label: &'static str) -> Self {
-        Self { client, segments: Segments::default(), label, ladder: None }
+        Self { client, segments: Segments::default(), label, ladder: None, segment_url: None }
     }
 
     /// Follows the variant `ladder` chooses, measuring its segments.
     pub(super) fn switching(self, ladder: Arc<Mutex<Ladder>>) -> Self {
         Self { ladder: Some(ladder), ..self }
+    }
+
+    /// Downloads each media segment where `segment_url` says.
+    pub(super) fn rewriting(self, segment_url: SegmentUrl) -> Self {
+        Self { segment_url: Some(segment_url), ..self }
     }
 
     /// Follows `playlist_url`, starting from its `first` download when
@@ -140,7 +148,9 @@ impl Downloader {
             return Ok(Sent::Gone);
         }
         let started = Instant::now();
-        let data = match self.retry(stop, Some(SEGMENT_PATIENCE), |d| d.fetch(segment)) {
+        // Once per segment: its retries go to the same URL.
+        let url = self.segment_url.as_ref().and_then(|rewrite| rewrite.rewrite(&segment.url)).unwrap_or_else(|| segment.url.clone());
+        let data = match self.retry(stop, Some(SEGMENT_PATIENCE), |d| d.fetch(segment, &url)) {
             Ok(Some(data)) => data,
             Ok(None) => return Ok(Sent::Gone),
             // Even one this client cannot read: the next may be fine.
@@ -202,42 +212,6 @@ impl Downloader {
         Ok(sender.send(Chunk::Bytes(data)).is_ok())
     }
 
-    /// Retries `attempt` on failure, up to `attempts` times if given; returns
-    /// None when stopped or interrupted.
-    pub(super) fn retry<T>(
-        &mut self,
-        stop: &Stop,
-        patience: Option<Patience>,
-        mut attempt: impl FnMut(&mut Self) -> Result<T, Failure>,
-    ) -> Result<Option<T>, Failure> {
-        let mut failures = Failures::new(patience, self.label);
-        loop {
-            if stop.is_set() {
-                return Ok(None);
-            }
-            match attempt(self) {
-                Ok(value) => {
-                    failures.recovered();
-                    return Ok(Some(value));
-                }
-                Err(Failure::Unsupported(error)) => return Err(Failure::Unsupported(error)),
-                // A token refused (expired, as RaiPlay's after 24 h): only a
-                // new resolution of the source gives new URLs.
-                Err(Failure::Refused(error)) if stop.retunes => {
-                    stop.interrupt(Interruption::Refused(error));
-                    return Ok(None);
-                }
-                // While resolving, the session decides whether to resolve
-                // again.
-                Err(Failure::Refused(error)) => return Err(Failure::Refused(error)),
-                Err(failure) => {
-                    failures.count(failure.cause())?;
-                    std::thread::sleep(RETRY_DELAY);
-                }
-            }
-        }
-    }
-
     pub(super) fn client(&self) -> &Client {
         &self.client
     }
@@ -249,10 +223,11 @@ impl Downloader {
         Ok(MediaPlaylist::parse(&text(body)?, &served)?)
     }
 
-    /// Downloads one segment, measuring the bandwidth for the ladder.
-    fn fetch(&mut self, segment: &Segment) -> Result<Vec<u8>, Failure> {
+    /// Downloads one segment from `url`, measuring the bandwidth for the
+    /// ladder.
+    fn fetch(&mut self, segment: &Segment, url: &Url) -> Result<Vec<u8>, Failure> {
         let started = Instant::now();
-        let data = self.segments.fetch(&self.client, segment)?;
+        let data = self.segments.fetch(&self.client, segment, url)?;
         if let Some(ladder) = &self.ladder {
             ladder.lock().unwrap().measure(data.len(), started.elapsed());
         }

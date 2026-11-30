@@ -4,18 +4,17 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use base64::Engine as _;
-use serde_json::Value as Json;
 use url::Url;
 
 mod cipher;
 mod formats;
+mod list_map;
 
 use formats::{html_attributes, m3u, nextflight, protobuf};
 
 use super::value::{Scope, Value};
-use super::{Engine, Failure, MAX_ENTRIES, Outcome, Request, Resolved};
-use crate::log::debug;
-use crate::source::{Alphabet, Field, Mapping, Method, Operation, Template};
+use super::{Engine, Failure, Request, Resolved};
+use crate::source::{Alphabet, Field, Method, Operation};
 
 /// The value `operation` gives, at `at`.
 pub(super) fn run(
@@ -43,7 +42,7 @@ pub(super) fn run(
             let answer = engine.send(at, Request { method, url, headers, body })?;
             Ok(Value::Response(Rc::new(answer)))
         }
-        Operation::ListMap { list, map, filter, present } => list_map(engine, at, &scope, list, map, (filter, present)),
+        Operation::ListMap { list, map, filter, present, except } => list_map::run(engine, at, &scope, list, map, (filter, present, except)),
         Operation::Call { recipe, input } => {
             let given = input.iter().map(|(k, t)| Ok((k.clone(), scope.fill(t)?))).collect::<Result<_, String>>();
             engine.call(at, recipe, given.map_err(changed)?)
@@ -56,62 +55,6 @@ pub(super) fn run(
         }
         other => pure(other, &scope).map_err(changed),
     }
-}
-
-/// `list.map`: each entry of `list` that passes `filter` and has the
-/// fields `present`, mapped; an entry of another shape left out.
-fn list_map(
-    engine: &mut Engine,
-    at: &str,
-    scope: &Scope,
-    list: &Template,
-    map: &Mapping,
-    (filter, present): (&BTreeMap<String, Template>, &[String]),
-) -> Result<Value, Failure> {
-    let changed = |detail: String| Failure::changed(at, detail);
-    let entries = scope.fill(list).and_then(|v| v.list()).map_err(changed)?;
-    if entries.len() > MAX_ENTRIES {
-        return Err(Failure::limit(at, format!("a list of {} entries, at most {MAX_ENTRIES}", entries.len())));
-    }
-    let (mut mapped, mut skipped) = (Vec::new(), Vec::new());
-    for entry in &entries {
-        let scope = Scope { inputs: scope.inputs, steps: scope.steps, entry: Some(entry) };
-        if !keep(entry, filter, &scope).map_err(changed)? || !present.iter().all(|field| has(entry, field)) {
-            continue;
-        }
-        match map_entry(engine, at, map, &scope) {
-            Ok(value) => mapped.push(value),
-            // An entry of another shape is left out, as an M3U reader leaves out a
-            // broken line: one odd event must not take the catalogue with it.
-            Err(failure) if failure.outcome == Outcome::SourceChanged => skipped.push(failure),
-            Err(failure) => return Err(failure),
-        }
-    }
-    mapped_unless_all_left_out(at, mapped, &skipped)
-}
-
-/// What `list.map` makes of the entry `scope` holds: its `item`, or what
-/// its recipe gives.
-fn map_entry(engine: &mut Engine, at: &str, map: &Mapping, scope: &Scope) -> Result<Value, Failure> {
-    let changed = |detail: String| Failure::changed(at, detail);
-    match map {
-        Mapping::Fields(fields) => record(fields, scope).map(Value::Record).map_err(changed),
-        Mapping::Call { recipe, input } => {
-            let given = input.iter().map(|(k, t)| Ok((k.clone(), scope.fill(t)?))).collect::<Result<_, String>>();
-            given.map_err(changed).and_then(|given| engine.call(at, recipe, given))
-        }
-    }
-}
-
-/// The entries `list.map` made, when it made any or left none out; else
-/// why the first one was left out.
-fn mapped_unless_all_left_out(at: &str, mapped: Vec<Value>, skipped: &[Failure]) -> Result<Value, Failure> {
-    let Some(first) = skipped.first() else { return Ok(Value::List(mapped)) };
-    if mapped.is_empty() {
-        return Err(first.clone());
-    }
-    debug!("{at}: {} of {} entries left out, the first: {first}", skipped.len(), skipped.len() + mapped.len());
-    Ok(Value::List(mapped))
 }
 
 /// The operations that only transform values.
@@ -167,6 +110,8 @@ fn pure(operation: &Operation, scope: &Scope) -> Result<Value, String> {
         Operation::HexDecode { from } => Value::Bytes(hex(&scope.text(from)?)?),
         Operation::HexEncode { from } => Value::Text(scope.fill(from)?.bytes()?.iter().map(|b| format!("{b:02x}")).collect()),
         Operation::Rot47 { from } => Value::Text(rot47(&scope.fill(from)?.text()?)),
+        Operation::Rot13 { from } => Value::Text(rot13(&scope.fill(from)?.text()?)),
+        Operation::Utf8Decode { from } => Value::Text(scope.fill(from)?.text()?),
         Operation::BytesXor { a, b } => {
             let (a, b) = (scope.fill(a)?.bytes()?, scope.fill(b)?.bytes()?);
             if a.len() != b.len() {
@@ -203,38 +148,13 @@ fn date(text: &str, format: &str, zone: &str) -> Result<String, String> {
     Ok(crate::source::date::rfc3339(crate::source::date::parse(text, format, offset)?))
 }
 
-/// Whether `entry` has `field`, not empty: a text, a list or an object
-/// with something in it, or any other value.
-fn has(entry: &Value, field: &str) -> bool {
-    match entry.get(field) {
-        Ok(Value::Text(text)) => !text.is_empty(),
-        Ok(Value::List(list)) => !list.is_empty(),
-        Ok(Value::Json(Json::Null)) | Err(_) => false,
-        Ok(Value::Json(Json::String(text))) => !text.is_empty(),
-        Ok(Value::Json(Json::Array(list))) => !list.is_empty(),
-        Ok(Value::Json(Json::Object(map))) => !map.is_empty(),
-        Ok(_) => true,
-    }
-}
-
 fn texts(found: Vec<String>) -> Value {
     Value::List(found.into_iter().map(Value::Text).collect())
 }
 
-/// Whether `entry`'s fields equal those `filter` gives.
-fn keep(entry: &Value, filter: &BTreeMap<String, Template>, scope: &Scope) -> Result<bool, String> {
-    for (field, template) in filter {
-        let Ok(value) = entry.get(field) else { return Ok(false) };
-        if value.text().ok() != Some(scope.text(template)?) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 /// The fields of `list.map`'s `item` for one entry, or of a `record`, as
 /// text.
-fn record(fields: &BTreeMap<String, Field>, scope: &Scope) -> Result<BTreeMap<String, Value>, String> {
+pub(super) fn record(fields: &BTreeMap<String, Field>, scope: &Scope) -> Result<BTreeMap<String, Value>, String> {
     let mut record = BTreeMap::new();
     for (name, field) in fields {
         let text = match field {
@@ -276,4 +196,15 @@ fn hex(text: &str) -> Result<Vec<u8>, String> {
 
 fn rot47(text: &str) -> String {
     text.chars().map(|c| if ('!'..='~').contains(&c) { char::from(b'!' + (c as u8 - b'!' + 47) % 94) } else { c }).collect()
+}
+
+fn rot13(text: &str) -> String {
+    let rotate = |c: char, first: u8| char::from(first + (c as u8 - first + 13) % 26);
+    text.chars()
+        .map(|c| match c {
+            'a'..='z' => rotate(c, b'a'),
+            'A'..='Z' => rotate(c, b'A'),
+            _ => c,
+        })
+        .collect()
 }

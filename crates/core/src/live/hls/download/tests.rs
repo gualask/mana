@@ -7,6 +7,12 @@ use crate::playback::Input;
 
 /// Serves `answer(path)` on a local port, recording the paths asked.
 fn serve(answer: fn(&str) -> Vec<u8>) -> (String, Arc<Mutex<Vec<String>>>) {
+    serve_status(move |path| (200, answer(path)))
+}
+
+/// Serves the status and body `answer(path)` gives on a local port,
+/// recording the paths asked.
+fn serve_status(answer: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'static) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -20,10 +26,10 @@ fn serve(answer: fn(&str) -> Vec<u8>) -> (String, Arc<Mutex<Vec<String>>>) {
             while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
                 line.clear();
             }
-            let body = answer(&path);
+            let (status, body) = answer(&path);
             log.lock().unwrap().push(path);
             let mut stream = reader.into_inner();
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body));
         }
     });
@@ -81,6 +87,42 @@ fn a_slow_variant_gives_way_to_a_lighter_one_at_the_same_time_in_a_new_section()
         let asked: Vec<String> = asked.lock().unwrap().iter().filter(|p| p.ends_with(".ts")).cloned().collect();
         assert_eq!(asked, ["/high-0.ts", "/low-1.ts", "/low-2.ts"], "{numbering}");
     }
+}
+
+#[test]
+fn each_media_segment_is_downloaded_where_the_rewrite_says_once_for_its_retries() {
+    // The first attempt on the rewritten URL of segment 0 fails: the retry
+    // goes to the same URL, without asking the rewrite again.
+    let failed = AtomicBool::new(false);
+    let (address, asked) = serve_status(move |path| match path {
+        "/index.m3u8" => (
+            200,
+            b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:2,\ndead-0.ts\n#EXTINF:2,\ndead-1.ts\n\
+              #EXTINF:2,\nkept-2.ts\n#EXT-X-ENDLIST\n"
+                .to_vec(),
+        ),
+        "/moved-0.ts" if !failed.swap(true, std::sync::atomic::Ordering::Relaxed) => (503, Vec::new()),
+        path if path.starts_with("/dead-") => (484, Vec::new()),
+        path => (200, path.as_bytes()[1..].to_vec()),
+    });
+    let rewrites = Arc::new(Mutex::new(Vec::new()));
+    let asked_rewrite = rewrites.clone();
+    let mut playable = Playable::direct(format!("{address}/index.m3u8").parse().unwrap(), Vec::new());
+    playable.segment_url = Some(SegmentUrl::new(move |listed: &Url| {
+        asked_rewrite.lock().unwrap().push(listed.path().to_string());
+        let moved = listed.path().strip_prefix("/dead-")?;
+        listed.join(&format!("moved-{moved}")).ok()
+    }));
+    let viewing = Arc::new(AtomicBool::new(false));
+    let stats = Arc::new(Mutex::new(Stats::default()));
+    let live = Live::resolve(&playable, &Stop::new(&viewing), stats, &QualityChoice::default(), None).unwrap().unwrap();
+    let mut stream = live.open(&Stop::new(&viewing)).unwrap().main;
+    let mut read = String::new();
+    stream.read_to_string(&mut read).unwrap();
+    assert_eq!(read, "init.mp4moved-0.tsmoved-1.tskept-2.ts");
+    assert_eq!(*rewrites.lock().unwrap(), ["/dead-0.ts", "/dead-1.ts", "/kept-2.ts"]);
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked, ["/index.m3u8", "/init.mp4", "/moved-0.ts", "/moved-0.ts", "/moved-1.ts", "/kept-2.ts"]);
 }
 
 #[test]

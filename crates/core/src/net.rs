@@ -66,10 +66,13 @@ impl Error {
         }
     }
 
-    /// Whether the server refused the URL's token (expired, as RaiPlay's
-    /// after 24 h): only new URLs can help.
+    /// Whether the server refused the URL (its token expired, as RaiPlay's
+    /// after 24 h, or no longer served, as a CDN's 484): only new URLs can
+    /// help. Any 4xx, as hls.js retries none, but a 404, which a live
+    /// segment not yet at the CDN gives, and 408 and 429, which ask to try
+    /// again.
     pub fn is_refused(&self) -> bool {
-        matches!(self.status(), Some(401 | 403 | 410))
+        matches!(self.status(), Some(400..=499)) && !matches!(self.status(), Some(404 | 408 | 429))
     }
 
     /// Whether the answer was longer than what it may be.

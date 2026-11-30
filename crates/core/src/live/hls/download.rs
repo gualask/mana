@@ -20,7 +20,7 @@ use super::ladder::Ladder;
 use super::playlist::{self, parse_master, text};
 use super::ts;
 use super::stream::{self, HlsStream, Sender, Stop};
-use crate::live::playable::Playable;
+use crate::live::playable::{Playable, SegmentUrl};
 use crate::live::{Cause, Interruption, QualityChoice, Stats};
 use crate::log::log;
 use crate::net::{self, Client};
@@ -51,6 +51,7 @@ pub struct Streams {
 pub struct Live {
     client: Client,
     media: Media,
+    segment_url: Option<SegmentUrl>,
 }
 
 enum Media {
@@ -98,7 +99,7 @@ impl Live {
         let Some(media) = reader.retry(stop, patience, served).map_err(interruption)? else {
             return Ok(None);
         };
-        Ok(Some(Self { client, media }))
+        Ok(Some(Self { client, media, segment_url: playable.segment_url.clone() }))
     }
 
     /// Starts downloading the video variant and its audio rendition, from
@@ -109,8 +110,8 @@ impl Live {
             Media::Playlists { ladder, audio, first } => {
                 let video = ladder.lock().unwrap().current().clone();
                 let first = first.lock().unwrap().take();
-                let main = follow(&self.client, video, first, Some(ladder), stop)?;
-                let audio = audio.clone().map(|url| follow(&self.client, url, None, None, stop)).transpose()?;
+                let main = self.follow(video, first, Some(ladder), stop)?;
+                let audio = audio.clone().map(|url| self.follow(url, None, None, stop)).transpose()?;
                 Ok(Streams { main, audio })
             }
             Media::Continuous { url, first } => {
@@ -119,6 +120,25 @@ impl Live {
                 Ok(Streams { main, audio: None })
             }
         }
+    }
+
+    /// Starts downloading one media playlist, from its `first` download if
+    /// any, or the variants of `ladder` starting with it, and returns its
+    /// byte stream.
+    fn follow(&self, playlist: Url, first: Option<Fetched>, ladder: Option<&Arc<Mutex<Ladder>>>, stop: &Stop) -> std::io::Result<HlsStream> {
+        let (sender, stream) = stream::queue(QUEUED_SEGMENTS, QUEUED_BYTES, stop.clone());
+        let mut downloader = Downloader::new(self.client.clone(), "hls");
+        if let Some(ladder) = ladder {
+            downloader = downloader.switching(ladder.clone());
+        }
+        if let Some(segment_url) = &self.segment_url {
+            downloader = downloader.rewriting(segment_url.clone());
+        }
+        let thread_stop = stop.clone();
+        std::thread::Builder::new()
+            .name("hls".into())
+            .spawn(move || download(&mut downloader, &playlist, first, &sender, &thread_stop))?;
+        Ok(stream)
     }
 }
 
@@ -129,28 +149,6 @@ fn interruption(failure: Failure) -> Interruption {
         Failure::Unsupported(error) => Interruption::Unsupported(error),
         Failure::Transient(error) => Interruption::Failed(error),
     }
-}
-
-/// Starts downloading one media playlist, from its `first` download if
-/// any, or the variants of `ladder` starting with it, and returns its byte
-/// stream.
-fn follow(
-    client: &Client,
-    playlist: Url,
-    first: Option<Fetched>,
-    ladder: Option<&Arc<Mutex<Ladder>>>,
-    stop: &Stop,
-) -> std::io::Result<HlsStream> {
-    let (sender, stream) = stream::queue(QUEUED_SEGMENTS, QUEUED_BYTES, stop.clone());
-    let mut downloader = Downloader::new(client.clone(), "hls");
-    if let Some(ladder) = ladder {
-        downloader = downloader.switching(ladder.clone());
-    }
-    let thread_stop = stop.clone();
-    std::thread::Builder::new()
-        .name("hls".into())
-        .spawn(move || download(&mut downloader, &playlist, first, &sender, &thread_stop))?;
-    Ok(stream)
 }
 
 /// Follows `playlist` with `downloader` to its end; a failure interrupts

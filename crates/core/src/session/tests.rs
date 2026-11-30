@@ -529,6 +529,26 @@ fn a_source_giving_the_stream_just_refused_has_it_tried_once_more() {
 }
 
 #[test]
+fn a_source_with_a_segment_flow_giving_the_stream_just_refused_has_it_tried_once_more() {
+    // The rewrite of its segments is the viewing's: the stream given again
+    // is the same, and playback ends as for any source.
+    static ADDRESS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let (address, asked) = serve(|path| match path {
+        "/event.json" => (200, br#"["one"]"#.to_vec()),
+        "/link/one" => (200, format!("{}/master.m3u8", ADDRESS.get().unwrap()).into_bytes()),
+        _ => (403, Vec::new()),
+    });
+    ADDRESS.set(address.clone()).unwrap();
+    let rewriting = format!("{SIGNALS}[[segment.steps]]\nid = \"url\"\nop = \"text\"\ntemplate = \"{{input.url}}\"\n");
+    let (open, _) = fake::open();
+    let mut session = Session::new(open);
+    session.play("Event".into(), source_item(&rewriting, &address, &[("id", "e1")]), Settings::default()).unwrap();
+    let state = ended(&session);
+    assert!(state.contains("the source gives again the stream just refused: HTTP 403 for /master.m3u8"), "{state}");
+    assert_eq!(paths(&asked).iter().filter(|p| *p == "/master.m3u8").count(), 2);
+}
+
+#[test]
 fn a_signal_the_event_no_longer_offers_ends_playback() {
     static ADDRESS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     static READ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

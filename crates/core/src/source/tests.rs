@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::language::{Language, Localized};
 
 fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/examples")
@@ -59,6 +60,7 @@ fn every_rejected_case_fails_on_its_own_rule() {
         "bad-pattern",
         "bad-selector",
         "wrong-output",
+        "segment-network",
     ];
     assert_eq!(codes, all.iter().map(|c| c.to_string()).collect(), "a rule without its rejected case, or the reverse");
 }

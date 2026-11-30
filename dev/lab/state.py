@@ -1,5 +1,7 @@
 """Fixture clock, signatures and generated protocol data; no upstream requests."""
 from dataclasses import dataclass, field
+import base64
+import codecs
 import hashlib
 import hmac
 import json
@@ -57,6 +59,16 @@ def binary_field(number, value):
 
 def rot47(text):
     return ''.join(chr(33 + (ord(char) - 33 + 47) % 94) if 33 <= ord(char) <= 126 else char for char in text)
+
+
+# What hide puts ahead of a value, dropped when it is read.
+HIDE_PREFIX = 'lab:'
+
+
+def hide(value):
+    """`value` as the lab's moved segments hide their real origin or path in
+    their query: ROT13, then base64, after HIDE_PREFIX."""
+    return HIDE_PREFIX + base64.b64encode(codecs.encode(value, 'rot13').encode()).decode()
 
 
 @dataclass

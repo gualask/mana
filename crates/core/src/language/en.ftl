@@ -71,6 +71,8 @@ source-bad-pattern = { $at }: invalid pattern: { $detail }
 source-bad-selector = { $at }: invalid selector: { $detail }
 source-wrong-output-list = { $at }: the last step does not give a list
 source-wrong-output-resolution = { $at }: the last step is not `stream`, `next` or `call`
+source-wrong-output-text = { $at }: the last step does not give a text
+source-segment-network = { $at }: the `segment` flow cannot make requests
 
 source-network-error = { $at }: network error
 source-access-denied = { $at }: access denied
@@ -92,6 +94,7 @@ live-refused-again = source refused even after { $count } new resolutions: { $ca
 live-refused-retried = stream refused, also on { $count } more attempts: { $cause }
 live-refused-same = the source gives again the stream just refused: { $cause }
 live-withdrawn = the stream is no longer among those the source offers
+live-no-picture = no picture for { $seconds } s: playback given up
 playlist-invalid = invalid playlist
 playlist-not-utf8 = playlist not in UTF-8
 playlist-map-without-uri = EXT-X-MAP without URI
@@ -239,6 +242,6 @@ phone-closed-meanwhile = Settings closed on the TV: look at the TV for the outco
 
 desktop-list-not-set = No list: start Mana with --list and the list's address
 desktop-hint = ↑ ↓ row · ← → page · Enter chooses · Esc back · Space pause · + − volume · M mute
-desktop-volume = Volume { $level }%
+desktop-home-hint = ↑ ↓ row · Page ↑ ↓ page · → Search and Settings · Enter chooses · Esc back · + − volume · M mute
 desktop-muted = Muted
 desktop-folder = folder

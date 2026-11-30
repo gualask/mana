@@ -92,6 +92,12 @@ impl Channel {
         self.name.as_deref().map_or_else(|| Cow::Owned(text!(language, "channel-unnamed")), Cow::Borrowed)
     }
 
+    /// Whether it is an event that has started by `now`, in seconds since
+    /// 1970: the screens show its time as a live stream's.
+    pub fn started(&self, now: i64) -> bool {
+        self.starts_at.is_some_and(|at| at <= now)
+    }
+
     /// What the screens show in its logo's box while it has none: a
     /// folder's mark for a folder, else the first letter or digit of its
     /// title, capital.
@@ -107,6 +113,13 @@ impl Channel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_event_has_started_from_its_time_and_a_channel_never() {
+        let at = |starts_at| Channel { name: None, logo: None, group: None, starts_at, play: Err(ChannelError::NoStream) };
+        assert!(at(Some(1000)).started(1000) && at(Some(1000)).started(5000));
+        assert!(!at(Some(1000)).started(999) && !at(None).started(5000));
+    }
 
     #[test]
     fn a_channel_s_placeholder_is_its_initial_or_a_folder_s_mark() {

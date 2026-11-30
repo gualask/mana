@@ -27,9 +27,10 @@ pub(super) struct Segments {
 }
 
 impl Segments {
-    /// The segment's bytes, decrypted, packed audio rewrapped in MPEG-TS.
-    pub(super) fn fetch(&mut self, client: &Client, segment: &Segment) -> Result<Vec<u8>, Failure> {
-        let mut data = client.get(&segment.url, MAX_BYTES)?;
+    /// The segment's bytes, downloaded from `url`, decrypted, packed audio
+    /// rewrapped in MPEG-TS.
+    pub(super) fn fetch(&mut self, client: &Client, segment: &Segment, url: &Url) -> Result<Vec<u8>, Failure> {
+        let mut data = client.get(url, MAX_BYTES)?;
         if let Some(key) = &segment.key {
             let key_bytes = self.key(client, &key.url)?;
             // Without an explicit IV, HLS uses the media sequence number.

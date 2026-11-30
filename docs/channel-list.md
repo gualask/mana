@@ -87,7 +87,10 @@ versions (`canali` at the root) is refused, with an error that names
 unknown field is ignored; a channel with no name, with both or neither of
 `url` and `source`, with a source the list does not define or one that
 breaks the contract stays in the list as unavailable, with the reason in
-the log ([list.rs](../crates/core/src/catalog/list.rs)). An included list
+the log ([list.rs](../crates/core/src/catalog/list.rs)); so does the folder
+of a source that breaks it, named after the source. A source that uses what
+this version of Mana does not have yet is one of these: a list is
+published with it only once the app that reads it is installed. An included list
 that cannot be downloaded uses its copy, otherwise it is skipped. The
 entries of an M3U list can declare headers (`#EXTVLCOPT:http-user-agent=`,
 `#EXTVLCOPT:http-referrer=`, `url|User-Agent=…&Referer=…`), sent with every
@@ -101,7 +104,10 @@ shows them in a menu, by their `label` or else their `id`, while what was
 playing goes on; with a single candidate, it plays at once. The candidate
 chosen is resolved and played; an event that has not started yet says
 when it starts, since its signals are often not on air before, and an
-event already started shows its time in green in the list. Left opens the
+event already started shows its time in green in the list. An event over
+is not listed when its source says so: the catalogue leaves it out with
+`list.map`'s `except` ([Configuration](configuration.md#vocabulary)), as
+Mana does not guess how long an event lasts. Left opens the
 menu again while it plays,
 with the one in use marked, to choose another
 ([signals_menu.rs](../apps/tv/src/screens/signals_menu.rs)).
@@ -116,6 +122,12 @@ a playlist, or 10 s after its first attempt, the time to first byte hls.js
 allows a manifest, so that a host that is unreachable or never answers
 does not hold the screen; a channel
 with a URL, or a source's only candidate, is tried until the network is
-back. A refused stream has the same candidate resolved again, the event's
+back, as long as a viewing may go without a new picture: 30 s, whatever
+the cause, then it ends
+([HLS live edge cases](hls-cases.md#errors-and-fallback)). A refused stream has the same candidate resolved again, the event's
 signals read again first, within the budget of reopenings
 ([HLS live edge cases](hls-cases.md#errors-and-fallback)).
+
+A source whose playlists list segments that answer an error, with their
+real location in the query, gives a `segment` flow, which rewrites each
+segment's URL before it is downloaded ([Configuration](configuration.md#segments)).

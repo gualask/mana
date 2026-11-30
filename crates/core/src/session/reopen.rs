@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use url::Url;
+
 use policy::{Budget, Next, charge, next};
 pub use policy::MAX_REOPENINGS;
 pub(super) use renewal::PAUSES;
@@ -17,16 +19,16 @@ use renewal::Renewal;
 use super::Program;
 use super::stats::{Failure, Shared};
 use crate::live::hls::{self, Live, Patience};
-use crate::live::playable::{self, Playable};
+use crate::live::playable::{self, Playable, SegmentUrl};
 use crate::live::{Cause, Interruption, QualityChoice};
-use crate::log::log;
+use crate::log::{debug, log};
 use crate::playback::demux::Demux;
 use crate::playback::feeder::{self, Ended};
 use crate::playback::ffmpeg::Media;
 use crate::playback::reader::Reader;
 use crate::net::{self, Client};
 use crate::playback::{self, OpenBackend, Settings};
-use crate::source::Selection;
+use crate::source::{Item, Selection, Source};
 use crate::source::run::{self, Candidate, Engine, MAX_ANSWER_BYTES, Outcome, Request, Resolved};
 
 /// How long opening a candidate the viewer chose among several insists
@@ -37,7 +39,7 @@ use crate::source::run::{self, Candidate, Engine, MAX_ANSWER_BYTES, Outcome, Req
 /// time to first byte hls.js allows a manifest: a server that never answers
 /// costs one read timeout, not three. With nothing else to choose, as for a
 /// stream the list gives, opening goes on until the network is back, as a
-/// TV tunes in again.
+/// TV tunes in again, or until the viewing's guard gives it up (guard.rs).
 const CANDIDATE_PATIENCE: Patience = Patience { attempts: 3, within: Duration::from_secs(10) };
 
 pub(super) fn run(
@@ -91,7 +93,11 @@ fn play_source(
     // A candidate chosen among several gives way to the viewer's choice.
     let patience = selection.candidate.is_some().then_some(CANDIDATE_PATIENCE);
     let reread = source.sources.is_some();
-    let mut renew = || renewed(&mut engine, &candidate, item, reread);
+    // One rewrite for the viewing: a renewal giving the stream just
+    // refused gives the same Playable.
+    let segment_url = segment_url(selection);
+    let playable = |resolved: Resolved| Playable { segment_url: segment_url.clone(), ..Playable::direct(resolved.url, resolved.headers) };
+    let mut renew = || renewed(&mut engine, &candidate, item, reread).map(playable);
     play_stream(playable(resolved), &mut Renewal::resolve(&mut renew), patience, settings, open, stop, shared, quality)
 }
 
@@ -114,7 +120,7 @@ pub(super) fn engine<'a>(selection: &'a Selection, client: &'a Client, stop: &'a
 /// source has them (`reread`), since an event's signals may change, and a
 /// signal whose stream the resolution only takes from them would otherwise
 /// come back the same.
-fn renewed(engine: &mut Engine, candidate: &Candidate, item: &crate::source::Item, reread: bool) -> Result<Playable, Failure> {
+fn renewed(engine: &mut Engine, candidate: &Candidate, item: &Item, reread: bool) -> Result<Resolved, Failure> {
     let current;
     let candidate = if reread {
         current = still_offered(engine.sources(item).map_err(Failure::Source)?, candidate)?;
@@ -124,7 +130,7 @@ fn renewed(engine: &mut Engine, candidate: &Candidate, item: &crate::source::Ite
     };
     let resolved = engine.resolve(candidate, item).map_err(Failure::Source)?;
     log!("stream resolved again: {}", net::loggable(&resolved.url));
-    Ok(playable(resolved))
+    Ok(resolved)
 }
 
 /// `candidate` as `found`, the item's candidates read again, has it: the
@@ -133,8 +139,19 @@ fn still_offered(found: Vec<Candidate>, candidate: &Candidate) -> Result<Candida
     found.into_iter().find(|c| c.id() == candidate.id()).ok_or(Failure::Withdrawn)
 }
 
-fn playable(resolved: Resolved) -> Playable {
-    Playable::direct(resolved.url, resolved.headers)
+/// Where the media segments of `selection`'s streams are downloaded, when
+/// its source has a `segment` flow.
+fn segment_url(selection: &Selection) -> Option<SegmentUrl> {
+    selection.source.segment.as_ref()?;
+    let (source, device) = (selection.source.clone(), selection.device.clone());
+    Some(SegmentUrl::new(move |listed| rewritten(&source, &device, listed)))
+}
+
+/// The URL `source`'s `segment` flow gives the segment listed at `listed`;
+/// None when it fails, logged only with debug: it would repeat for every
+/// segment.
+fn rewritten(source: &Source, device: &str, listed: &Url) -> Option<Url> {
+    run::segment(source, device, listed).map_err(|failure| debug!("segment kept where it is listed: {failure}")).ok()
 }
 
 /// Opens the live `playable` again and again, as `charge` allows, until it
@@ -154,12 +171,12 @@ fn play_stream(
     let mut playable = playable;
     let mut live = resolve(&mut playable, renewal, patience, stop, shared, quality, &mut budget)?;
     while let Some(opened) = &live {
-        let before = presented(shared);
+        let before = shared.presented();
         let outcome = play_opening(opened, open, settings, stop, shared);
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
-        if presented(shared) != before {
+        if shared.presented() != before {
             renewal.played();
         }
         let cause = match charge(outcome, &mut budget) {
@@ -205,11 +222,6 @@ fn resolve(
         let Some(renewed) = renewal.renew(playable, cause, budget, stop)? else { return Ok(None) };
         *playable = renewed;
     }
-}
-
-/// Where the decoder has presented, to tell whether an opening played.
-fn presented(shared: &Shared) -> Option<i64> {
-    shared.playback.lock().unwrap().presented_ms
 }
 
 /// Plays a local file to its end, again and again when the settings loop it.

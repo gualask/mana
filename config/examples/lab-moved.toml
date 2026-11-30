@@ -1,0 +1,68 @@
+# Segments moved by their CDN: the playlist lists each one at a URL that
+# answers 484, and hides its real origin and path in the query, each as
+# `lab:` then base64 of its ROT13. The `segment` flow reads them back for
+# every segment, without the network.
+id = "lab-moved"
+name = "Lab moved segments"
+
+[catalogue]
+items = [{ id = "moved", title = "Moved segments" }]
+
+[[resolve.steps]]
+id = "stream"
+op = "stream"
+url = "http://127.0.0.1:8783/moved/index.m3u8"
+
+[[segment.steps]]
+id = "origin_param"
+op = "url.param"
+from = "{input.url}"
+name = "origin"
+
+[[segment.steps]]
+id = "origin"
+op = "call"
+recipe = "unhide"
+input = { value = "{origin_param}" }
+
+[[segment.steps]]
+id = "path_param"
+op = "url.param"
+from = "{input.url}"
+name = "path"
+
+[[segment.steps]]
+id = "path"
+op = "call"
+recipe = "unhide"
+input = { value = "{path_param}" }
+
+[[segment.steps]]
+id = "url"
+op = "text"
+template = "http://{origin}{path}"
+
+# A hidden value: `lab:` dropped, base64, then ROT13.
+[recipes.unhide]
+inputs = ["value"]
+
+[[recipes.unhide.steps]]
+id = "encoded"
+op = "text.match"
+from = "{input.value}"
+pattern = '^lab:(.*)$'
+
+[[recipes.unhide.steps]]
+id = "raw"
+op = "base64.decode"
+from = "{encoded}"
+
+[[recipes.unhide.steps]]
+id = "rotated"
+op = "utf8.decode"
+from = "{raw}"
+
+[[recipes.unhide.steps]]
+id = "text"
+op = "rot13"
+from = "{rotated}"

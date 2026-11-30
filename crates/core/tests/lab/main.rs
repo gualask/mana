@@ -136,3 +136,45 @@ fn a_token_refused_while_playing_is_resolved_again_and_playback_goes_on() {
     assert_eq!(resolved(), 2);
     session.stop();
 }
+
+/// A source whose playlist lists its segments where they are no longer
+/// served, without a `segment` flow.
+const MOVED_AS_LISTED: &str = r#"
+[sources.listed]
+[[sources.listed.resolve.steps]]
+id = "stream"
+op = "stream"
+url = "http://127.0.0.1:8783/moved/index.m3u8"
+
+[[channels]]
+name = "As listed"
+source = "listed"
+id = "listed"
+"#;
+
+#[test]
+fn segments_moved_by_their_cdn_play_where_the_source_s_segment_flow_finds_them() {
+    let lab = Lab::start(&[]);
+    let list = format!("{}\n[[channels]]\nname = \"Moved\"\nsource = \"lab-moved\"\nid = \"moved\"\n{MOVED_AS_LISTED}", lab.example("lab-moved"));
+    let entries = lab.list(&list);
+    let (open, fed) = decoder::open();
+    let mut session = Session::new(open);
+
+    // Each segment listed answers 484: the flow reads where it is, and
+    // the clip plays to its end with video and audio.
+    session.play("Moved".into(), Program::Source(selection(channel(&entries, "Moved"))), Settings::default()).unwrap();
+    assert_eq!(ended(&session, CLIP_LIMIT), State::Stopped);
+    {
+        let fed = fed.lock().unwrap();
+        assert_eq!(fed.loads.len(), 1, "{:?}", fed.loads);
+        let span = fed.video.iter().max().unwrap() - fed.video.iter().min().unwrap();
+        assert!(span >= 3_800_000_000, "{span} ns of video");
+        assert!(!fed.audio.is_empty());
+    }
+
+    // Without the flow, the segments are refused where they are listed.
+    session.play("As listed".into(), Program::Source(selection(channel(&entries, "As listed"))), Settings::default()).unwrap();
+    let state = ended(&session, CLIP_LIMIT).to_string();
+    assert!(state.contains("HTTP 484"), "{state}");
+    assert_eq!(fed.lock().unwrap().loads.len(), 1);
+}

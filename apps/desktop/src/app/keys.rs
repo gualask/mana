@@ -1,8 +1,12 @@
-//! What the keys do: the arrows move in the list, Enter chooses (a folder
-//! opens, a channel or a signal plays, an event with several signals shows
-//! them), Esc shows the list over the video where it was left, then goes
-//! back a level, then hides it. Space pauses and resumes what plays, + and
-//! − change the volume, M mutes it.
+//! What the keys do, as the remote does on the TV. On the home screen the
+//! arrows move among the rows and, with right and left, to «Search» and
+//! «Settings» and back; Enter chooses (a folder opens, a channel or a
+//! signal plays, an event with several signals shows them); Esc goes back
+//! a level. Over a video Enter opens the list, where left and right move by
+//! a page; Esc goes back a level, then hides the list, then stops the
+//! video. Page Up and Page Down move by a page wherever the rows show.
+//! Space pauses and resumes what plays, + and − change the volume, M mutes
+//! it.
 
 use mana_core::catalog::{Channel, Folder, Play};
 use mana_core::playback::Settings;
@@ -11,7 +15,7 @@ use rune::{Key, KeyEvent};
 
 use super::levels::rows;
 use crate::backend::Volume;
-use super::{Action, App, Kind, Level, Note};
+use super::{Action, App, Focus, Kind, Level, Note};
 
 /// Rows moved by Left and Right.
 const PAGE: isize = 10;
@@ -20,17 +24,48 @@ impl App {
     /// Does what the key of `event` does; whether it did anything.
     pub fn on_key(&mut self, event: &KeyEvent) -> bool {
         match &event.key {
-            Key::Enter if !self.list_open => self.open_list(),
-            Key::Enter => self.choose(),
-            Key::Escape => return self.go_back(),
-            Key::Up if self.list_open => self.step(-1),
-            Key::Down if self.list_open => self.step(1),
+            Key::Text(text) => self.typed(text),
+            Key::Escape => self.go_back(),
+            key if self.home() => self.on_home(key),
+            Key::Enter if !self.list_open => {
+                self.open_list();
+                true
+            }
             Key::Left if self.list_open => self.step(-PAGE),
             Key::Right if self.list_open => self.step(PAGE),
-            Key::Text(text) => return self.typed(text),
-            _ => return false,
+            key if self.list_open => self.in_rows(key),
+            _ => false,
         }
+    }
+
+    /// A key on the home screen: right and left go from the rows to the
+    /// buttons and back, as on the TV.
+    fn on_home(&mut self, key: &Key) -> bool {
+        self.focus = match (key, self.focus) {
+            (Key::Right, Focus::Rows) => Focus::Search,
+            (Key::Right, Focus::Search) => Focus::Settings,
+            (Key::Left, Focus::Settings) => Focus::Search,
+            (Key::Left, Focus::Search) => Focus::Rows,
+            (_, Focus::Rows) => return self.in_rows(key),
+            _ => return false,
+        };
         true
+    }
+
+    /// A key among the rows: the arrows up and down move by a row, the
+    /// page keys by a page, Enter chooses.
+    fn in_rows(&mut self, key: &Key) -> bool {
+        match key {
+            Key::Up => self.step(-1),
+            Key::Down => self.step(1),
+            Key::PageUp => self.step(-PAGE),
+            Key::PageDown => self.step(PAGE),
+            Key::Enter => {
+                self.choose();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Shows the list over the video where it was left.
@@ -39,16 +74,21 @@ impl App {
         self.refresh_folder();
     }
 
-    /// Esc: shows the list, else goes back a level, else hides the list;
+    /// Esc: goes back a level, else hides the list, else stops the video;
     /// whether it did any.
     fn go_back(&mut self) -> bool {
-        match escape(self.list_open, self.levels.depth(), self.session.is_playing()) {
-            Escape::Show => self.open_list(),
+        match escape(self.home(), self.list_open, self.levels.depth()) {
             Escape::Up => {
                 self.levels.close();
                 self.version += 1;
+                self.focus = Focus::Rows;
             }
             Escape::Hide => self.list_open = false,
+            Escape::Stop => {
+                self.session.stop();
+                self.note = Note::None;
+                self.refresh_folder();
+            }
             Escape::Nothing => return false,
         }
         true
@@ -57,7 +97,7 @@ impl App {
     /// A key that types `text`: Space, +, − and M; whether it was one.
     fn typed(&mut self, text: &str) -> bool {
         match text {
-            " " => self.pause_or_resume(),
+            " " if !self.home() => self.pause_or_resume(),
             "+" | "=" => self.change_volume(|volume| volume.step(true)),
             "-" => self.change_volume(|volume| volume.step(false)),
             "m" | "M" => self.change_volume(Volume::toggle_mute),
@@ -73,9 +113,11 @@ impl App {
     }
 
     /// Moves the focus: the rows keep their keys, so their version stays.
-    fn step(&mut self, by: isize) {
+    /// Handled, as every key that reaches it.
+    fn step(&mut self, by: isize) -> bool {
         let level = self.levels.top_mut();
         level.focus = level.focus.saturating_add_signed(by).min(level.rows.len().saturating_sub(1));
+        true
     }
 
     /// OK on the focused row: a folder opens, a channel or a signal plays,
@@ -147,25 +189,24 @@ impl App {
 /// What Esc does.
 #[derive(Debug, PartialEq)]
 enum Escape {
-    /// Shows the list over the video, at the level it was left.
-    Show,
     /// Goes back a level: signals to folder, folder to list.
     Up,
     /// Hides the list over the video.
     Hide,
+    /// Stops the video: the home screen shows.
+    Stop,
     Nothing,
 }
 
-/// Esc with the list open or not, `depth` levels deep, a video playing or
-/// not: the hidden list shows where it was left, the open one goes back a
-/// level, then hides over a video.
-fn escape(list_open: bool, depth: usize, playing: bool) -> Escape {
-    match (list_open, depth, playing) {
-        (false, _, true) => Escape::Show,
-        (false, _, false) => Escape::Nothing,
-        (true, 2.., _) => Escape::Up,
-        (true, _, true) => Escape::Hide,
-        (true, _, false) => Escape::Nothing,
+/// Esc on the home screen or over a video, with the list open or not,
+/// `depth` levels deep: the rows go back a level, then the list over the
+/// video hides, then the video stops, as Back does on the TV.
+fn escape(home: bool, list_open: bool, depth: usize) -> Escape {
+    match (home, list_open, depth) {
+        (true, _, 2..) | (false, true, 2..) => Escape::Up,
+        (true, _, _) => Escape::Nothing,
+        (false, true, _) => Escape::Hide,
+        (false, false, _) => Escape::Stop,
     }
 }
 
@@ -174,14 +215,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn esc_shows_the_hidden_list_where_it_was_then_goes_back_a_level_then_hides_it() {
+    fn esc_goes_back_a_level_then_hides_the_list_then_stops_the_video() {
         // Watching an event chosen among its signals, three levels deep.
-        assert_eq!(escape(false, 3, true), Escape::Show);
-        assert_eq!(escape(true, 3, true), Escape::Up);
-        assert_eq!(escape(true, 2, true), Escape::Up);
-        assert_eq!(escape(true, 1, true), Escape::Hide);
-        // Nothing plays: the list stays, at its first level.
-        assert_eq!(escape(true, 1, false), Escape::Nothing);
-        assert_eq!(escape(true, 2, false), Escape::Up);
+        assert_eq!(escape(false, true, 3), Escape::Up);
+        assert_eq!(escape(false, true, 2), Escape::Up);
+        assert_eq!(escape(false, true, 1), Escape::Hide);
+        // The list hidden over the video, wherever it was left.
+        assert_eq!(escape(false, false, 3), Escape::Stop);
+        assert_eq!(escape(false, false, 1), Escape::Stop);
+    }
+
+    #[test]
+    fn esc_on_the_home_screen_goes_back_a_level_and_stays_on_the_list() {
+        assert_eq!(escape(true, false, 2), Escape::Up);
+        assert_eq!(escape(true, false, 1), Escape::Nothing);
     }
 }

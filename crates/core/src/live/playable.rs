@@ -1,6 +1,7 @@
 //! A stream to play, as a `.stream` file or a channel list describes it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use url::Url;
 
@@ -17,19 +18,55 @@ const MAX_HEADER_VALUE: usize = net::MAX_LINE_VALUE;
 /// A stream to play, at a URL already known: a `.stream` file's `url = …`,
 /// with any number of `header = Name: value` and optional `ca = file.pem`
 /// (relative to the file) trusted in addition to the public roots; a
-/// channel's URL; or where a source resolved a channel to.
+/// channel's URL; or where a source resolved a channel to, with the URLs
+/// of its media segments rewritten when the source says how.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Playable {
     pub url: Url,
     pub headers: Vec<(String, String)>,
     pub root_certificate: Option<PathBuf>,
+    pub segment_url: Option<SegmentUrl>,
+}
+
+/// From the URL of a media segment, as its playlist lists it, to the URL
+/// to download it at; None downloads it where it is listed. Asked once per
+/// segment, on the download's thread, before its first attempt: the
+/// retries go to the same URL. Playlists, keys and initialization sections
+/// are downloaded where they are listed.
+#[derive(Clone)]
+pub struct SegmentUrl(Arc<Rewrite>);
+
+type Rewrite = dyn Fn(&Url) -> Option<Url> + Send + Sync;
+
+impl SegmentUrl {
+    pub fn new(rewrite: impl Fn(&Url) -> Option<Url> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(rewrite))
+    }
+
+    /// Where to download the segment listed at `listed`, if not there.
+    pub fn rewrite(&self, listed: &Url) -> Option<Url> {
+        (self.0)(listed)
+    }
+}
+
+impl std::fmt::Debug for SegmentUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("SegmentUrl")
+    }
+}
+
+/// The same rewrite, not one that gives the same URLs.
+impl PartialEq for SegmentUrl {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 impl Playable {
     /// The stream at `url`, requested with `headers`, as a channel list
     /// gives them.
     pub fn direct(url: Url, headers: Vec<(String, String)>) -> Self {
-        Self { url, headers: checked(headers), root_certificate: None }
+        Self { url, headers: checked(headers), root_certificate: None, segment_url: None }
     }
 
     pub fn load(path: &Path) -> Result<Self, Error> {
@@ -51,7 +88,7 @@ impl Playable {
             }
         }
         let url = url.ok_or_else(|| Error::NoUrl { file: file() })?;
-        Ok(Self { url, headers: checked(headers), root_certificate })
+        Ok(Self { url, headers: checked(headers), root_certificate, segment_url: None })
     }
 
     /// For the log: host and path without what may carry a token.

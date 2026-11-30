@@ -121,6 +121,7 @@ impl App {
 
     pub(super) fn draw_home(&mut self, r: &mut Renderer, t: &mut Text, s: f32, surface: (i32, i32), language: Language) {
         r.begin(surface.0, surface.1, BACKGROUND);
+        r.background();
         self.logos.upload(r);
         t.draw(r, 120.0 * s, 90.0 * s, 72.0 * s, TEXT, "Mana");
         let subtitle = self.folder_title().map_or_else(|| text!(language, "home-subtitle"), str::to_string);

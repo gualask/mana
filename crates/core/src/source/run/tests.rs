@@ -14,7 +14,7 @@ use cbc::cipher::{KeyIvInit, StreamCipher};
 use md5::Digest;
 
 use super::*;
-use crate::source::Source;
+use crate::source::{Method, Operation, Source, Template};
 
 const API: &str = "http://127.0.0.1:8781";
 const PLAYER: &str = "http://127.0.0.1:8782";
@@ -378,4 +378,91 @@ fn an_entry_of_another_shape_is_left_out_unless_all_are() {
     let web = Web::new(vec![("http://a.example/list".into(), body(r#"[{"id":"b"},{"id":"d"}]"#))]);
     let failure = web.engine(&source).catalogue().unwrap_err();
     assert_eq!((failure.outcome, failure.at.as_str()), (Outcome::SourceChanged, "catalogue.events"));
+}
+
+/// `value` hidden as lab-moved reads it: `lab:`, then base64 of its ROT13.
+fn hidden(value: &str) -> String {
+    let rot13 = |c: char| match c {
+        'a'..='z' => char::from(b'a' + (c as u8 - b'a' + 13) % 26),
+        'A'..='Z' => char::from(b'A' + (c as u8 - b'A' + 13) % 26),
+        _ => c,
+    };
+    format!("lab:{}", STANDARD.encode(value.chars().map(rot13).collect::<String>()))
+}
+
+/// A segment's URL as a CDN that moved its segments lists it, the real
+/// origin and path hidden in its query.
+fn moved(origin: &str, path: &str) -> Url {
+    let mut url = Url::parse("https://dead.example/seg/1042.ts?v=1").unwrap();
+    url.query_pairs_mut().append_pair("origin", &hidden(origin)).append_pair("path", &hidden(path));
+    url
+}
+
+#[test]
+fn a_segment_flow_reads_back_the_url_its_cdn_hides() {
+    let source = example("lab-moved");
+    // Its base64 has `+`, `/` and `=`, all encoded in the query.
+    let path = "/live/h264/1042.ts?_s1=a+b/c==&_t=1";
+    let url = segment(&source, "device-1", &moved("edge-1.example", path)).unwrap();
+    assert_eq!(url.as_str(), "http://edge-1.example/live/h264/1042.ts?_s1=a+b/c==&_t=1");
+}
+
+#[test]
+fn a_segment_without_its_hidden_url_fails_for_the_caller_to_keep_it() {
+    let source = example("lab-moved");
+    let plain = Url::parse("https://cdn.example/seg/1042.ts").unwrap();
+    let failure = segment(&source, "device-1", &plain).unwrap_err();
+    assert_eq!((failure.outcome, failure.at.as_str()), (Outcome::SourceChanged, "segment.origin_param"));
+    let mut garbled = moved("edge-1.example", "/x.ts");
+    garbled.query_pairs_mut().clear().append_pair("origin", &hidden("edge-1.example")).append_pair("path", "lab:%%%");
+    let failure = segment(&source, "device-1", &garbled).unwrap_err();
+    assert_eq!((failure.outcome, failure.at.as_str()), (Outcome::SourceChanged, "recipes.unhide.raw"));
+    // A source without the flow has nothing to say about its segments.
+    let failure = segment(&example("lab-live"), "device-1", &plain).unwrap_err();
+    assert_eq!((failure.outcome, failure.at.as_str()), (Outcome::SourceChanged, "segment"));
+}
+
+#[test]
+fn a_segment_flow_has_no_network_even_past_validation() {
+    let mut source = example("lab-moved");
+    let request = Operation::Http { url: Template::parse("{input.url}").unwrap(), method: Method::Get, query: BTreeMap::new(), body: None, headers: None };
+    source.segment = Some(Flow { steps: vec![crate::source::Step { id: "answer".into(), operation: request }] });
+    let failure = segment(&source, "device-1", &Url::parse("https://cdn.example/seg/1.ts").unwrap()).unwrap_err();
+    assert_eq!((failure.outcome, failure.at.as_str()), (Outcome::Limit, "segment.answer"));
+}
+
+#[test]
+fn rot13_turns_letters_both_ways_and_utf8_decode_reads_text() {
+    let source = small(
+        "[[resolve.steps]]\nid = \"r\"\nop = \"rot13\"\nfrom = \"Hello, World! 123 \u{e8}\"\n\
+         [[resolve.steps]]\nid = \"back\"\nop = \"rot13\"\nfrom = \"{r}\"\n\
+         [[resolve.steps]]\nid = \"raw\"\nop = \"hex.decode\"\nfrom = \"6d616e61\"\n\
+         [[resolve.steps]]\nid = \"t\"\nop = \"utf8.decode\"\nfrom = \"{raw}\"\n\
+         [[resolve.steps]]\nid = \"s\"\nop = \"stream\"\nurl = \"http://a.example/x.m3u8\"\nheaders = { r = \"{r}\", back = \"{back}\", t = \"{t}\" }\n",
+    );
+    let resolved = Web::new(vec![]).engine(&source).resolve(&candidate(&[("id", "x")]), &item(&[])).unwrap();
+    let got: BTreeMap<_, _> = resolved.headers.into_iter().collect();
+    assert_eq!((got["r"].as_str(), got["back"].as_str(), got["t"].as_str()), ("Uryyb, Jbeyq! 123 \u{e8}", "Hello, World! 123 \u{e8}", "mana"));
+    let not_text = small(
+        "[[resolve.steps]]\nid = \"raw\"\nop = \"hex.decode\"\nfrom = \"ff00\"\n\
+         [[resolve.steps]]\nid = \"t\"\nop = \"utf8.decode\"\nfrom = \"{raw}\"\n\
+         [[resolve.steps]]\nid = \"s\"\nop = \"stream\"\nurl = \"http://a.example/{t}\"\n",
+    );
+    let failure = Web::new(vec![]).engine(&not_text).resolve(&candidate(&[("id", "x")]), &item(&[])).unwrap_err();
+    assert_eq!((failure.outcome, failure.at.as_str()), (Outcome::SourceChanged, "resolve.t"));
+}
+
+#[test]
+fn except_leaves_out_the_entries_whose_value_at_a_path_matches_and_keeps_those_without_it() {
+    // Finished events say so in a nested state; those not started yet
+    // have none, and stay.
+    let source = small(
+        "[[catalogue.steps]]\nid = \"page\"\nop = \"http\"\nurl = \"http://a.example/list\"\n\
+         [[catalogue.steps]]\nid = \"events\"\nop = \"list.map\"\nlist = \"{page.json}\"\nitem = { id = \"{item.id}\", title = \"{item.id}\" }\nexcept = { \"state.0\" = \"10000\" }\n\
+         [[resolve.steps]]\nid = \"s\"\nop = \"stream\"\nurl = \"http://a.example/x.m3u8\"\n",
+    );
+    let list = r#"[{"id":"ended","state":[10000]},{"id":"upcoming"},{"id":"live","state":[101]},{"id":"other","state":"10000"}]"#;
+    let web = Web::new(vec![("http://a.example/list".into(), body(list))]);
+    let events = web.engine(&source).catalogue().unwrap();
+    assert_eq!(events.iter().map(|e| e.fields["id"].as_str()).collect::<Vec<_>>(), ["upcoming", "live", "other"]);
 }

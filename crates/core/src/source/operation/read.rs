@@ -42,13 +42,15 @@ impl Operation {
                 Self::TextMatch { from: f.required_template("from")?, pattern: f.required_text("pattern")? }
             }
             "list.map" => {
-                let f = fields(&["list", "item", "call", "input", "where", "present"])?;
+                let f = fields(&["list", "item", "call", "input", "where", "present", "except"])?;
                 let map = match (f.table("item")?, f.text("call")?) {
                     (Some(item), None) if f.get("input").is_none() => Mapping::Fields(fields_of(&format!("{at}.item"), item)?),
                     (None, Some(recipe)) => Mapping::Call { recipe, input: f.templates("input")? },
                     _ => return Err(Error::OneOf { at: at.into(), choices: "`item`, `call` with its `input`".into() }),
                 };
-                Self::ListMap { list: f.required_template("list")?, map, filter: f.templates("where")?, present: f.texts("present")? }
+                let except = f.templates("except")?.into_iter().map(|(path, value)| Ok((entry_path(at, &path)?, value))).collect::<Result<_, Error>>()?;
+                let (filter, present) = (f.templates("where")?, f.texts("present")?);
+                Self::ListMap { list: f.required_template("list")?, map, filter, present, except }
             }
             "text" => Self::Text { template: fields(&["template"])?.required_template("template")? },
             "record" => {
@@ -89,6 +91,8 @@ impl Operation {
             "hex.decode" => Self::HexDecode { from: fields(&["from"])?.required_template("from")? },
             "hex.encode" => Self::HexEncode { from: fields(&["from"])?.required_template("from")? },
             "rot47" => Self::Rot47 { from: fields(&["from"])?.required_template("from")? },
+            "rot13" => Self::Rot13 { from: fields(&["from"])?.required_template("from")? },
+            "utf8.decode" => Self::Utf8Decode { from: fields(&["from"])?.required_template("from")? },
             "bytes.xor" => {
                 let f = fields(&["a", "b"])?;
                 Self::BytesXor { a: f.required_template("a")?, b: f.required_template("b")? }
@@ -133,6 +137,16 @@ impl Operation {
             }
             other => return Err(Error::UnsupportedOperation { at: at.into(), op: other.into() }),
         })
+    }
+}
+
+/// `except`'s key `path` as the reference `{item.path}`, read as any
+/// reference is: names after `.`, quoted when they need it.
+fn entry_path(at: &str, path: &str) -> Result<Template, Error> {
+    let template = Template::parse(&format!("{{item.{path}}}")).map_err(|detail| Error::invalid(at, "except", &detail))?;
+    match template.whole() {
+        Some(_) => Ok(template),
+        None => Err(Error::invalid(at, "except", &format!("`{path}` is not a path into the entry"))),
     }
 }
 

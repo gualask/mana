@@ -90,6 +90,7 @@ catalogue/API → resolver → media server → real decoder
 | Media `/public/master.m3u8` | Public HLS master → relative media playlist → relative MPEG-TS segments |
 | Media `/protected/master.m3u8` | Same clip with HMAC signature, expiry and mandatory headers on manifests and segments |
 | Media `/denied.m3u8` | Intentional HTTP 403 to test the alternative signal |
+| Media `/moved/index.m3u8` | The clip's media playlist with each segment listed under `/moved/dead/`, which answers 484, and its real origin and path (`/public/…`) hidden in the query (`origin`, `path`): `lab:`, then base64 of their ROT13 ([state.py](../dev/lab/state.py) `hide`), as [lab-moved](../config/examples/lab-moved.toml) reads them back |
 | API `/faults/rate-limited` | First request 429 with `Retry-After: 0`, then success |
 | API `/faults/server-error` | HTTP 503 |
 | API `/faults/malformed.json` | HTTP 200 with invalid JSON |
@@ -194,6 +195,7 @@ It needs the lab's requirements, above.
 | The signals of an event | The folder of `lab-events` with its two events; the event with two signals asks the viewer; the denied one ends with its HTTP 403 without loading the decoder; the other, through the AES-GCM envelope, plays the signed clip to its end with video and audio; the event without signals says so |
 | Channel change | A channel whose resolution answers 2 s late (`/faults/slow`) changed for the clip: the change returns at once, and the late answer opens no decoder |
 | Token refused while playing | `lab-live` on the first live channel: after `POST /control/live-token`, the refused playlist has the source read `/live/resolve.json` again, and the timeline goes on |
+| Moved segments | `lab-moved`: each segment listed answers 484, its `segment` flow finds the real one, and the clip plays to its end with video and audio; the same playlist without the flow ends on the 484 without loading the decoder |
 
 | Level | Status |
 |---|---|

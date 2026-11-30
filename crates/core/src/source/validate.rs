@@ -2,12 +2,15 @@
 //! reference names something that comes before it, values fit where they
 //! go when that is known before running, names of header sets, resolvers
 //! and recipes exist, ids and routes are not repeated, recipes do not call
-//! themselves, patterns and selectors compile, and each flow can end on
-//! what it must give.
+//! themselves, patterns and selectors compile, each flow can end on what
+//! it must give, and the `segment` flow makes no request.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Catalogue, Error, Field, Flow, Headers, Kind, Mapping, Operation, Reference, Resolve, Route, Segment, Source, Template, Use};
+mod calls;
+
+use calls::{check_calls, check_offline};
+use super::{Catalogue, Ending, Error, Field, Flow, Headers, Kind, Mapping, Operation, Reference, Resolve, Route, Segment, Source, Template, Use};
 
 /// What a flow must end on.
 #[derive(Clone, Copy)]
@@ -16,7 +19,21 @@ enum Output {
     Entries(&'static [&'static str]),
     /// A stream or a next candidate.
     Resolution,
+    Text,
     Anything,
+}
+
+impl Output {
+    /// What an error says the flow must end on; None when it may end on
+    /// anything.
+    fn ending(self) -> Option<Ending> {
+        match self {
+            Self::Entries(_) => Some(Ending::List),
+            Self::Resolution => Some(Ending::Resolution),
+            Self::Text => Some(Ending::Text),
+            Self::Anything => None,
+        }
+    }
 }
 
 pub(super) fn check(source: &Source) -> Result<(), Error> {
@@ -35,12 +52,19 @@ pub(super) fn check(source: &Source) -> Result<(), Error> {
     for (name, flow) in &source.resolvers {
         check_flow(source, &format!("resolvers.{name}"), flow, &candidate, Output::Resolution)?;
     }
+    if let Some(flow) = &source.segment {
+        check_flow(source, "segment", flow, &[("url", Kind::Text)], Output::Text)?;
+    }
     for (name, recipe) in &source.recipes {
         let mut inputs: Vec<(&str, Kind)> = recipe.inputs.iter().map(|input| (input.as_str(), Kind::Any)).collect();
         inputs.push(("device", Kind::Text));
         check_flow(source, &format!("recipes.{name}"), &recipe.flow, &inputs, Output::Anything)?;
     }
-    check_calls(source)
+    check_calls(source)?;
+    match &source.segment {
+        Some(flow) => check_offline(source, "segment", flow, &mut BTreeSet::new()),
+        None => Ok(()),
+    }
 }
 
 /// Each route of `resolve`: not the same `when` as an earlier one, to a
@@ -89,32 +113,46 @@ fn check_flow(source: &Source, at: &str, flow: &Flow, inputs: &[(&str, Kind)], o
 /// for entries, those of `list.map` with their required fields, also when
 /// a recipe makes each one with `record`.
 fn check_output(source: &Source, at: &str, last_at: &str, flow: &Flow, output: Output) -> Result<(), Error> {
-    let missing = |required: &[&'static str], fields: &BTreeMap<String, Field>| required.iter().find(|field| !fields.contains_key(**field)).copied();
-    let last = flow.steps.last().map(|step| &step.operation);
-    let fits = match (output, last) {
-        (Output::Entries(required), Some(Operation::ListMap { map: Mapping::Fields(item), .. })) => match missing(required, item) {
-            Some(field) => return Err(Error::MissingField { at: last_at.into(), field: format!("item.{field}") }),
-            None => true,
-        },
-        (Output::Entries(required), Some(Operation::ListMap { map: Mapping::Call { recipe, .. }, .. })) => {
-            let called = source.recipes.get(recipe).and_then(|recipe| recipe.flow.steps.last());
-            if let Some(step) = called
-                && let Operation::Record { fields } = &step.operation
-                && let Some(field) = missing(required, fields)
-            {
-                return Err(Error::MissingField { at: format!("recipes.{recipe}.{}", step.id), field: format!("fields.{field}") });
-            }
-            true
-        }
-        (Output::Entries(_), Some(operation)) => matches!(operation.output(), Kind::List | Kind::Json | Kind::Any),
-        (Output::Resolution, Some(operation)) => matches!(operation.output(), Kind::Stream | Kind::Next | Kind::Any),
-        (Output::Anything, _) => true,
-        (_, None) => false,
-    };
-    if !fits {
-        return Err(Error::WrongOutput { at: at.into(), resolution: matches!(output, Output::Resolution) });
+    let Some(needed) = output.ending() else { return Ok(()) };
+    let wrong = || Error::WrongOutput { at: at.into(), needed };
+    let last = flow.steps.last().map(|step| &step.operation).ok_or_else(wrong)?;
+    if let Output::Entries(required) = output {
+        check_entry_fields(source, last_at, last, required)?;
+    }
+    if !gives(output, last) {
+        return Err(wrong());
     }
     Ok(())
+}
+
+/// The fields `required` of each entry, when the last step, at `last_at`,
+/// is a `list.map` that names them: in its `item`, or in the `record` its
+/// recipe ends on.
+fn check_entry_fields(source: &Source, last_at: &str, last: &Operation, required: &[&'static str]) -> Result<(), Error> {
+    let (fields, at, kind) = match last {
+        Operation::ListMap { map: Mapping::Fields(item), .. } => (item, last_at.to_string(), "item"),
+        Operation::ListMap { map: Mapping::Call { recipe, .. }, .. } => {
+            match source.recipes.get(recipe).and_then(|called| called.flow.steps.last()).map(|step| (&step.id, &step.operation)) {
+                Some((id, Operation::Record { fields })) => (fields, format!("recipes.{recipe}.{id}"), "fields"),
+                _ => return Ok(()),
+            }
+        }
+        _ => return Ok(()),
+    };
+    match required.iter().find(|field| !fields.contains_key(**field)) {
+        Some(field) => Err(Error::MissingField { at, field: format!("{kind}.{field}") }),
+        None => Ok(()),
+    }
+}
+
+/// Whether `last`, the flow's last operation, can give what `output` asks.
+fn gives(output: Output, last: &Operation) -> bool {
+    match output {
+        Output::Entries(_) => matches!(last.output(), Kind::List | Kind::Json | Kind::Any),
+        Output::Resolution => matches!(last.output(), Kind::Stream | Kind::Next | Kind::Any),
+        Output::Text => last.output().fits(Kind::Text),
+        Output::Anything => true,
+    }
 }
 
 /// The checks particular to an operation: names, patterns, selectors and
@@ -127,9 +165,10 @@ fn check_operation(source: &Source, scope: &mut Scope, operation: &Operation) ->
             Ok(_) => Ok(()),
             Err(error) => Err(Error::BadSelector { at: scope.at.clone(), detail: error.to_string() }),
         },
-        Operation::ListMap { map, filter, .. } => {
+        Operation::ListMap { map, filter, except, .. } => {
             scope.entry = true;
-            let checked = check_entry(source, scope, map, filter);
+            let compared = filter.values().chain(except.iter().flat_map(|(path, value)| [path, value]));
+            let checked = check_entry(source, scope, map, compared);
             scope.entry = false;
             checked
         }
@@ -140,8 +179,8 @@ fn check_operation(source: &Source, scope: &mut Scope, operation: &Operation) ->
 }
 
 /// The templates of `list.map` that read its entry (`{item…}`).
-fn check_entry(source: &Source, scope: &Scope, map: &Mapping, filter: &BTreeMap<String, Template>) -> Result<(), Error> {
-    for template in filter.values() {
+fn check_entry<'a>(source: &Source, scope: &Scope, map: &Mapping, compared: impl Iterator<Item = &'a Template>) -> Result<(), Error> {
+    for template in compared {
         check_template(scope, template, Kind::Text)?;
     }
     match map {
@@ -252,35 +291,4 @@ fn kind_of(scope: &Scope, reference: &Reference) -> Result<Kind, Error> {
         };
     }
     Ok(kind)
-}
-
-/// Recipes calling themselves, directly or through others, would never end.
-fn check_calls(source: &Source) -> Result<(), Error> {
-    let calls = |flow: &Flow| -> Vec<String> {
-        let called = flow.steps.iter().filter_map(|step| match &step.operation {
-            Operation::Call { recipe, .. } | Operation::ListMap { map: Mapping::Call { recipe, .. }, .. } => Some(recipe.clone()),
-            _ => None,
-        });
-        called.collect()
-    };
-    let graph: BTreeMap<&str, Vec<String>> = source.recipes.iter().map(|(name, recipe)| (name.as_str(), calls(&recipe.flow))).collect();
-    match graph.keys().find(|start| reaches_itself(&graph, start)) {
-        Some(start) => Err(Error::CallCycle { recipe: start.to_string() }),
-        None => Ok(()),
-    }
-}
-
-/// Whether the recipe `start`, through the calls of `graph`, calls itself.
-fn reaches_itself(graph: &BTreeMap<&str, Vec<String>>, start: &str) -> bool {
-    let mut stack: Vec<&str> = graph[start].iter().map(String::as_str).collect();
-    let mut seen = BTreeSet::new();
-    while let Some(name) = stack.pop() {
-        if name == start {
-            return true;
-        }
-        if seen.insert(name) {
-            stack.extend(graph.get(name).into_iter().flatten().map(String::as_str));
-        }
-    }
-    false
 }

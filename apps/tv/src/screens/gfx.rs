@@ -3,10 +3,12 @@
 //! Shapes and text are drawn from one alpha atlas: a solid texel for
 //! rectangles and rasterized glyphs for text, in one draw call. Images (channel
 //! logos) live in fixed slots of an RGBA texture and follow in a second call,
-//! over the rest.
+//! over the rest. The background of the screens without a video, a texture
+//! of its own, goes first, under all of them.
 
 use glow::HasContext;
 use mana_core::catalog::logos::THUMBNAIL;
+use mana_core::look;
 
 use atlas::{SOLID_UV, Shelf};
 use shader::{FRAGMENT_SHADER, IMAGE_FRAGMENT_SHADER, program};
@@ -28,6 +30,8 @@ pub struct Color(pub f32, pub f32, pub f32, pub f32);
 
 impl Color {
     pub const TRANSPARENT: Self = Color(0.0, 0.0, 0.0, 0.0);
+    /// An image's own colours, untinted.
+    const WHITE: Self = Color(1.0, 1.0, 1.0, 1.0);
 
     pub const fn with_alpha(self, alpha: f32) -> Self {
         Color(self.0, self.1, self.2, alpha)
@@ -48,11 +52,13 @@ pub struct Renderer {
     buffer: glow::Buffer,
     atlas: glow::Texture,
     images: glow::Texture,
+    background: glow::Texture,
     u_screen: Option<glow::UniformLocation>,
     u_image_screen: Option<glow::UniformLocation>,
     shelf: Shelf,
     vertices: Vec<f32>,
     image_vertices: Vec<f32>,
+    background_vertices: Vec<f32>,
     pub size: (f32, f32),
 }
 
@@ -94,6 +100,17 @@ impl Renderer {
             );
             texture_parameters(&gl);
 
+            // About 1 MB, uploaded once.
+            let picture = look::background();
+            let background = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(background));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D, 0, glow::RGBA as i32, picture.width as i32, picture.height as i32, 0,
+                glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&picture.rgba)),
+            );
+            texture_parameters(&gl);
+
             let atlas = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(atlas));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
@@ -125,11 +142,13 @@ impl Renderer {
                 buffer,
                 atlas,
                 images,
+                background,
                 u_screen,
                 u_image_screen,
                 shelf: Shelf::new(),
                 vertices: Vec::with_capacity(4096),
                 image_vertices: Vec::with_capacity(1024),
+                background_vertices: Vec::with_capacity(6 * FLOATS_PER_VERTEX),
                 size: (1.0, 1.0),
             })
         }
@@ -183,17 +202,21 @@ impl Renderer {
         let (sx, sy) = slot_origin(slot);
         let (tw, th) = (IMAGE_TEXTURE.0 as f32, IMAGE_TEXTURE.1 as f32);
         let uv = [sx as f32 / tw, sy as f32 / th, (sx + w) as f32 / tw, (sy + h) as f32 / th];
-        let corners = [(x, y, uv[0], uv[1]), (x + dw, y, uv[2], uv[1]), (x + dw, y + dh, uv[2], uv[3]), (x, y + dh, uv[0], uv[3])];
-        for i in [0, 1, 2, 0, 2, 3] {
-            let (x, y, u, v) = corners[i];
-            self.image_vertices.extend_from_slice(&[x, y, u, v, 1.0, 1.0, 1.0, 1.0]);
-        }
+        push_quad(&mut self.image_vertices, [x, y, x + dw, y + dh], uv, Color::WHITE);
+    }
+
+    /// The background of the screens without a video, stretched over the
+    /// whole surface, under everything else drawn.
+    pub fn background(&mut self) {
+        let (w, h) = self.size;
+        push_quad(&mut self.background_vertices, [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], Color::WHITE);
     }
 
     pub fn begin(&mut self, width: i32, height: i32, clear: Color) {
         self.size = (width as f32, height as f32);
         self.vertices.clear();
         self.image_vertices.clear();
+        self.background_vertices.clear();
         // SAFETY: state changes on the current context.
         unsafe {
             self.gl.viewport(0, 0, width, height);
@@ -204,26 +227,19 @@ impl Renderer {
 
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color) {
         let [u, v] = SOLID_UV;
-        self.quad([x, y, x + w, y + h], [u, v, u, v], color);
+        push_quad(&mut self.vertices, [x, y, x + w, y + h], [u, v, u, v], color);
     }
 
     pub fn glyph(&mut self, x: f32, y: f32, rect: AtlasRect, color: Color) {
         let s = ATLAS_SIZE as f32;
         let (u0, v0) = (rect.x as f32 / s, rect.y as f32 / s);
         let (u1, v1) = ((rect.x + rect.w) as f32 / s, (rect.y + rect.h) as f32 / s);
-        self.quad([x, y, x + rect.w as f32, y + rect.h as f32], [u0, v0, u1, v1], color);
-    }
-
-    fn quad(&mut self, [x0, y0, x1, y1]: [f32; 4], [u0, v0, u1, v1]: [f32; 4], c: Color) {
-        let corners = [(x0, y0, u0, v0), (x1, y0, u1, v0), (x1, y1, u1, v1), (x0, y1, u0, v1)];
-        for i in [0, 1, 2, 0, 2, 3] {
-            let (x, y, u, v) = corners[i];
-            self.vertices.extend_from_slice(&[x, y, u, v, c.0, c.1, c.2, c.3]);
-        }
+        push_quad(&mut self.vertices, [x, y, x + rect.w as f32, y + rect.h as f32], [u0, v0, u1, v1], color);
     }
 
     pub fn finish(&mut self) {
         let batches = [
+            (self.image_program, self.u_image_screen, self.background, std::mem::take(&mut self.background_vertices)),
             (self.program, self.u_screen, self.atlas, std::mem::take(&mut self.vertices)),
             (self.image_program, self.u_image_screen, self.images, std::mem::take(&mut self.image_vertices)),
         ];
@@ -242,8 +258,18 @@ impl Renderer {
                 self.gl.draw_arrays(glow::TRIANGLES, 0, (vertices.len() / FLOATS_PER_VERTEX) as i32);
             }
         }
-        let [(_, _, _, vertices), (_, _, _, image_vertices)] = batches;
-        (self.vertices, self.image_vertices) = (vertices, image_vertices);
+        let [(_, _, _, background_vertices), (_, _, _, vertices), (_, _, _, image_vertices)] = batches;
+        (self.background_vertices, self.vertices, self.image_vertices) = (background_vertices, vertices, image_vertices);
+    }
+}
+
+/// The rectangle `[x0, y0, x1, y1]` with texture coordinates `[u0, v0, u1,
+/// v1]`, tinted `c`, as the two triangles `vertices` draws.
+fn push_quad(vertices: &mut Vec<f32>, [x0, y0, x1, y1]: [f32; 4], [u0, v0, u1, v1]: [f32; 4], c: Color) {
+    let corners = [(x0, y0, u0, v0), (x1, y0, u1, v0), (x1, y1, u1, v1), (x0, y1, u0, v1)];
+    for i in [0, 1, 2, 0, 2, 3] {
+        let (x, y, u, v) = corners[i];
+        vertices.extend_from_slice(&[x, y, u, v, c.0, c.1, c.2, c.3]);
     }
 }
 

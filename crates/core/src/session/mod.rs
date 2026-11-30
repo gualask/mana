@@ -6,9 +6,11 @@
 //! for the threads. Clients (the TV's remote, the unattended tests, the
 //! desktop app) start, change, pause and stop viewings only through it. A
 //! live stream cannot wait for the viewer: pausing stops the viewing, and
-//! resuming plays it again from the live point, resolved anew.
+//! resuming plays it again from the live point, resolved anew. A viewing
+//! that shows no new picture for a while is given up (`guard::WITHOUT_PICTURE`).
 
 mod candidates;
+mod guard;
 mod reopen;
 mod stats;
 
@@ -244,15 +246,34 @@ fn watch(
     shared: &Shared,
     quality: &QualityChoice,
 ) {
-    let result = reopen::run(program, settings, open, stop, shared, quality);
-    // Unblocks the HLS downloaders when playback ends on its own.
-    stop.store(true, Ordering::Relaxed);
+    let (result, given_up) = guarded(|| reopen::run(program, settings, open, stop, shared, quality), stop, shared);
     let state = match result {
+        _ if given_up => State::Failed(Failure::NoPicture(guard::WITHOUT_PICTURE)),
         Ok(()) => State::Stopped,
         Err(failure) => State::Failed(failure),
     };
     log!("viewing: {state}");
     *shared.ended.lock().unwrap() = Some(state);
+}
+
+/// What `play` gives, run under the viewing's guard, and whether the guard
+/// gave the viewing up for lack of pictures. Setting `stop` once `play`
+/// returns unblocks the HLS downloaders, and the guard, when playback
+/// ended on its own.
+fn guarded<T>(play: impl FnOnce() -> T, stop: &AtomicBool, shared: &Shared) -> (T, bool) {
+    std::thread::scope(|scope| {
+        let guard = std::thread::Builder::new()
+            .name("guard".into())
+            .spawn_scoped(scope, || guard::guard(guard::WITHOUT_PICTURE, stop, shared))
+            .inspect_err(|e| log!("viewing without its guard: {e}"));
+        let played = play();
+        stop.store(true, Ordering::Relaxed);
+        let given_up = guard.is_ok_and(|guard| {
+            guard.thread().unpark();
+            guard.join().unwrap_or(false)
+        });
+        (played, given_up)
+    })
 }
 
 impl Drop for Session {

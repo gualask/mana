@@ -23,11 +23,11 @@ strip = false
 # Rune's own patches at the pinned revision: Cargo applies a dependency's
 # patches only from the workspace root.
 [patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "02042d8e7cf1dea94eb3e84879b228e8de6b8324" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }

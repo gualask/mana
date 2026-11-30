@@ -20,6 +20,8 @@ pub struct Row {
     pub title: String,
     /// The event's time in local time, if it is one.
     pub time: Option<String>,
+    /// Whether the event has started: its time shows as a live stream's.
+    pub started: bool,
     pub detail: String,
     pub action: Action,
 }
@@ -122,6 +124,7 @@ pub(super) fn rows(channels: &[Channel], prefix: &str, language: Language) -> Ve
             key: format!("{prefix}-{i}"),
             title: channel.title(language).to_string(),
             time: channel.starts_at.map(|at| clock::time(at, now)),
+            started: channel.started(now),
             detail,
             action: Action::Channel(channel.clone()),
         }
@@ -133,7 +136,7 @@ pub(super) fn signal_row(i: usize, candidate: Candidate, selection: &Selection) 
     let title = candidate.label(i);
     let detail = candidate.fields.get("type").cloned().unwrap_or_default();
     let chosen = Selection { candidate: Some(candidate), ..selection.clone() };
-    Row { key: format!("s-{i}"), title, time: None, detail, action: Action::Signal(chosen) }
+    Row { key: format!("s-{i}"), title, time: None, started: false, detail, action: Action::Signal(chosen) }
 }
 
 #[cfg(test)]
