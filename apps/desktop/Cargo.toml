@@ -14,8 +14,11 @@ path = "src/main.rs"
 cpal = "0.18.2"
 mana-core = { path = "../../crates/core", features = ["decoder"] }
 # Rune's development branch, at the revision Cargo.lock holds: `cargo update -p
-# rune` takes the latest (docs/development.md, Rune).
-rune = { git = "https://github.com/anomalyco/rune", branch = "dev", features = ["tooling"] }
+# rune` takes the latest (docs/development.md, Rune). Its default features
+# but those the app has no use for: Rune's audio clips (the sound goes
+# through cpal), SVG and PNG images (the core decodes the logos), the
+# spelling check and the web's video.
+rune = { git = "https://github.com/anomalyco/rune", branch = "dev", default-features = false, features = ["tooling", "accessibility", "embedded-fonts", "metal-backend", "dbus", "x11", "wayland-csd-title"] }
 url = "2"
 
 # The pool of CoreVideo buffers the decoder writes into (backend/pictures.rs),
