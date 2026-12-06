@@ -206,8 +206,9 @@ on the runtime follow ([Next steps and open questions](todo.md)).
 
 The desktop app will be distributed for macOS, Windows and possibly Linux:
 
-- **UI** in [Rune](https://github.com/anomalyco/rune), pinned to a
-  revision; gpui is the fallback if Rune fails on Windows. In the trial, the
+- **UI** in [Rune](https://github.com/anomalyco/rune), following its
+  development branch at the revision `Cargo.lock` holds
+  ([updating it](development.md#rune)); gpui is the fallback if Rune fails on Windows. In the trial, the
   list of 5,000 channels holds 1080p50 even when frames pass as bytes, as on
   Windows and Linux.
 - **Own backend** on the `playback::Backend` port, so the desktop uses the

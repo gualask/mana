@@ -5,11 +5,13 @@
 
 use mana_core::playback::ffmpeg::decoder::{Decoder, Picture};
 use rune::NativeSurface;
-use rune::native_surface::{ColorInfo, Matrix, Transfer};
+use rune::native_surface::{ColorGamut, ColorInfo, Matrix, Transfer};
 
-/// Broadcast video: limited range, BT.709 above standard definition.
+/// Broadcast video: limited range, BT.709 above standard definition, on
+/// BT.709's primaries, which are sRGB's.
 fn color(picture: Picture) -> ColorInfo {
-    ColorInfo { matrix: if picture.height <= 576 { Matrix::Bt601 } else { Matrix::Bt709 }, transfer: Transfer::Bt709 }
+    let matrix = if picture.height <= 576 { Matrix::Bt601 } else { Matrix::Bt709 };
+    ColorInfo { matrix, transfer: Transfer::Bt709, gamut: ColorGamut::Srgb }
 }
 
 #[cfg(target_os = "macos")]

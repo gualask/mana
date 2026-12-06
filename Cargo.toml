@@ -20,14 +20,16 @@ panic = "abort"
 # strips it (tools/webos/floats.py).
 strip = false
 
-# Rune's own patches at the pinned revision: Cargo applies a dependency's
-# patches only from the workspace root.
+# Rune's own patches, as its root Cargo.toml lists them: Cargo applies a
+# dependency's patches only from the workspace root, so a patch Rune adds
+# goes here too (docs/development.md, Rune).
 [patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442" }
+winit = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+parley_engine = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", branch = "dev" }
+naga = { git = "https://github.com/anomalyco/rune", branch = "dev" }

@@ -13,8 +13,9 @@ path = "src/main.rs"
 [dependencies]
 cpal = "0.18.2"
 mana-core = { path = "../../crates/core", features = ["decoder"] }
-# Pinned: Rune is a pre-release (docs/architecture.md, desktop client).
-rune = { git = "https://github.com/anomalyco/rune", rev = "f82a87d29a229fb16dfc5796f72f375bf372e442", features = ["tooling"] }
+# Rune's development branch, at the revision Cargo.lock holds: `cargo update -p
+# rune` takes the latest (docs/development.md, Rune).
+rune = { git = "https://github.com/anomalyco/rune", branch = "dev", features = ["tooling"] }
 url = "2"
 
 # The pool of CoreVideo buffers the decoder writes into (backend/pictures.rs),

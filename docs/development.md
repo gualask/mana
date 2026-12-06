@@ -43,6 +43,21 @@ the TV's finds as the text typed in its field grows, its results a level
 of rows over those open: Enter plays one, the search stays under what it
 played, and Esc closes it.
 
+### Rune
+
+The desktop follows Rune's development branch, `dev`; `Cargo.lock` holds the
+revision it builds with, and this moves it to the latest:
+
+```sh
+cargo update -p rune
+cargo test --workspace
+```
+
+Rune's API changes often, so an update may need the desktop adjusted. Cargo
+applies a dependency's `[patch.crates-io]` only from the workspace root, so
+the root `Cargo.toml` repeats Rune's own: after an update, compare them with
+those in Rune's `Cargo.toml` and add any it added.
+
 ## Lab
 
 Without a TV, the [synthetic lab](local-lab.md) serves synthetic live streams
