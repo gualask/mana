@@ -250,7 +250,10 @@ pipeline has an audio track, the app sends AAC silence frames: without them,
 the TV emits a continuous beep. If instead a section needs a decoder that the
 pipeline does not have (audio that appears after a start in a silent clip,
 another codec), the pipeline is reloaded as for a channel change, in less
-than 200 ms.
+than 200 ms. At the end of a file the app tells Starfish that the stream is
+over (`pushEOS`): until then it holds back the pictures it reorders, the
+last two of a clip with B-frames. The file ends once the last picture in
+presentation order shows, not the last one decoded.
 
 When the master has several variants, the client follows the best one and
 switches to a lighter one if the bandwidth measured on the segments is not

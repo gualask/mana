@@ -190,7 +190,7 @@ apps/
       platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
-  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note, the settings, the search, the signals menu and the volume in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the information panel, the quality menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs and their way to the screen measured in screen.rs, audio, clock)
+  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note, the settings, the search, the signals menu and the volume in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the information panel, the quality menu, the signals menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs and their way to the screen measured in screen.rs, audio, clock)
 ```
 
 `session` exists because two clients, the TV and the automated trials, and
@@ -268,9 +268,10 @@ Constraints found in the trial with Rune:
   stays one or two refreshes behind the one Rune aims a frame at
   (`FrameEncoded::presents_at`) once a frame was slow
   ([anomalyco/rune#4098](https://github.com/anomalyco/rune/issues/4098)). Without it, the sound came 70 to 86 ms before the
-  picture in recordings of the window, against 18 to 20 ms with it, most
-  of which is the output's latency the recording leaves out (6 December
-  2026, `dev/tv/avsync.py`);
+  picture in recordings of the window, against 18 to 40 ms with it, a
+  refresh more or less from one recording to the next, most of which is
+  the output's latency the recording leaves out (6 December 2026,
+  `dev/tv/avsync.py`);
 - Rune's built-in `Player` is of no use: it uses AVFoundation and Media
   Foundation, does not exist on Linux and does not accept Mana's byte stream.
 
