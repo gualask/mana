@@ -76,9 +76,7 @@ impl Languages {
     /// not read yet reads it: the language in use stays until it answers.
     pub fn choose(&mut self, choice: Choice) {
         self.choice = choice;
-        if let Err(error) = choice.save(Path::new(DATA_DIR)) {
-            log!("language: choice not saved: {error}");
-        }
+        choice.save(Path::new(DATA_DIR));
         if choice == Choice::Automatic && self.tv.is_none() {
             self.reading.get_or_insert_with(Reading::start);
             return;

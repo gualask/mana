@@ -240,7 +240,15 @@ phone-closed-meanwhile = Settings closed on the TV: look at the TV for the outco
 
 ## Desktop
 
-desktop-list-not-set = No list: start Mana with --list and the list's address
+desktop-list-not-set = No list: type its address in Settings
+desktop-settings-address = Address of a new list (TOML)
+desktop-settings-hint = ↑ ↓ choose · Enter takes the address, updates the list or changes the language · ← → language · Esc back
+desktop-notice-loaded = List loaded: { $count ->
+    [one] { $count } channel
+   *[other] { $count } channels
+    }, but it will not stay for the next start
+desktop-notice-not-saved = Not saved: { $reason }. Mana keeps the previous list.
+desktop-notice-no-address = No address: type it above
 desktop-hint = ↑ ↓ row · ← → page · Enter chooses · Esc back · Space pause · + − volume · M mute
 desktop-home-hint = ↑ ↓ row · Page ↑ ↓ page · → Search and Settings · Enter chooses · Esc back · + − volume · M mute
 desktop-muted = Muted

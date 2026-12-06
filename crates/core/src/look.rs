@@ -1,6 +1,7 @@
 //! What the apps' screens share of their look: the background of the
 //! screens without a video, made by `tools/art/background.py` and drawn
-//! stretched over the screen, and the green of what is under way.
+//! stretched over the screen, the green of what is under way and the red
+//! of what went wrong.
 
 use image::ImageFormat;
 
@@ -8,6 +9,8 @@ const BACKGROUND: &[u8] = include_bytes!("look/background.png");
 
 /// The time of an event under way, and what went well, as RGB.
 pub const GREEN: u32 = 0x8fe3a0;
+/// What went wrong, as a list not saved, as RGB.
+pub const RED: u32 = 0xff7a7a;
 
 /// A picture as RGBA bytes, row after row.
 pub struct Picture {

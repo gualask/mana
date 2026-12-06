@@ -8,9 +8,10 @@
 //! Downloads run one after another, in the order asked, so the last URL
 //! asked is the one on disk. Copies live in the data directory the app
 //! gives; when that cannot be written, the list works in memory for the
-//! session.
+//! session. What the screens say of it is in state.rs.
 
 mod copies;
+mod state;
 
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -23,6 +24,7 @@ use crate::log::log;
 use crate::net;
 use crate::text;
 use copies::Copies;
+pub use state::{ListState, Notice};
 
 /// The longest list URL taken.
 pub const MAX_URL: usize = net::MAX_LINE_VALUE;
@@ -137,6 +139,8 @@ pub struct Updater {
     url: Option<Url>,
     /// Downloads asked whose outcome has not been polled yet.
     pending: usize,
+    /// Why the last download polled failed, until one brings the list.
+    failure: Option<Failure>,
     /// The ticket of the next download asked.
     next: u64,
 }
@@ -153,7 +157,7 @@ impl Updater {
         let saved = copies.saved(url.as_ref());
         let (failures, updates) = channel();
         let jobs = run_in_order(copies, failures.clone());
-        let mut updater = Self { jobs, updates, failures, url: None, pending: 0, next: 0 };
+        let mut updater = Self { jobs, updates, failures, url: None, pending: 0, failure: None, next: 0 };
         if let Some(url) = url {
             updater.url = Some(url.clone());
             updater.ask(url, false);
@@ -194,8 +198,12 @@ impl Updater {
     pub fn poll(&mut self) -> Option<Update> {
         let update = self.updates.try_recv().ok()?;
         self.pending -= 1;
-        if let Outcome::Channels { .. } = &update.outcome {
-            self.url = Some(update.url.clone());
+        match &update.outcome {
+            Outcome::Channels { .. } => {
+                self.url = Some(update.url.clone());
+                self.failure = None;
+            }
+            Outcome::Failed(failure) => self.failure = Some(failure.clone()),
         }
         Some(update)
     }

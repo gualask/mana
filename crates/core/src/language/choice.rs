@@ -1,5 +1,6 @@
 //! The language the viewer chose in the settings, kept in the data
-//! directory the app gives, and the language in use that follows from it.
+//! directory the app gives, and the language in use that follows from it
+//! and from the device's: the TV's, or the system's on the desktop.
 
 use std::path::Path;
 
@@ -12,7 +13,7 @@ pub(super) const FILE: &str = "language";
 /// The language the viewer chose in the settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Choice {
-    /// The TV's language.
+    /// The device's language.
     #[default]
     Automatic,
     Italian,
@@ -52,9 +53,12 @@ impl Choice {
         }
     }
 
-    /// Keeps the choice in `dir`, for the next starts.
-    pub fn save(self, dir: &Path) -> std::io::Result<()> {
-        crate::files::write_whole(&dir.join(FILE), self.key().as_bytes())
+    /// Keeps the choice in `dir`, for the next starts; a choice that
+    /// cannot be written is logged and holds for this run only.
+    pub fn save(self, dir: &Path) {
+        if let Err(error) = crate::files::write_whole(&dir.join(FILE), self.key().as_bytes()) {
+            log!("language: choice not saved: {error}");
+        }
     }
 
     fn key(self) -> &'static str {
@@ -85,9 +89,9 @@ impl Choice {
 pub enum Origin {
     /// Chosen in the settings.
     Menu,
-    /// The TV's, with its locale code.
-    Tv(String),
-    /// English, because the TV's could not be read, with the reason.
+    /// The device's, with its locale code.
+    Device(String),
+    /// English, because the device's could not be read, with the reason.
     Default(String),
 }
 
@@ -95,21 +99,21 @@ impl std::fmt::Display for Origin {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Self::Menu => f.write_str("chosen in the settings"),
-            Self::Tv(code) => write!(f, "TV language {code}"),
+            Self::Device(code) => write!(f, "device language {code}"),
             Self::Default(reason) => write!(f, "default: {reason}"),
         }
     }
 }
 
 /// The language in use: the one chosen in the settings, else, with
-/// Automatic, the TV's (`tv`, its locale code or why it could not be read;
-/// None while not read), else English.
-pub fn resolve(choice: Choice, tv: Option<&Result<String, String>>) -> (Language, Origin) {
-    match (choice, tv) {
+/// Automatic, the device's (`device`, its locale code or why it could not
+/// be read; None while not read), else English.
+pub fn resolve(choice: Choice, device: Option<&Result<String, String>>) -> (Language, Origin) {
+    match (choice, device) {
         (Choice::Italian, _) => (Language::Italian, Origin::Menu),
         (Choice::English, _) => (Language::English, Origin::Menu),
-        (Choice::Automatic, Some(Ok(code))) => (Language::of_locale(code), Origin::Tv(code.clone())),
+        (Choice::Automatic, Some(Ok(code))) => (Language::of_locale(code), Origin::Device(code.clone())),
         (Choice::Automatic, Some(Err(reason))) => (Language::English, Origin::Default(reason.clone())),
-        (Choice::Automatic, None) => (Language::English, Origin::Default("TV language not read".into())),
+        (Choice::Automatic, None) => (Language::English, Origin::Default("device language not read".into())),
     }
 }

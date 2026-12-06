@@ -365,3 +365,25 @@ fn a_source_s_catalogue_is_a_folder_the_list_does_not_read() {
     updated(outcome(&mut updater));
     assert!(!dir.join("list").join("events.catalogue.json").exists());
 }
+
+#[test]
+fn the_state_says_the_channels_else_a_download_running_else_the_last_failure() {
+    let (address, answers) = serve();
+    let dir = data_dir("state");
+    let (_, mut updater) = Updater::start(&dir, None);
+    assert_eq!(updater.state(0), ListState::NotSet);
+    let url = Url::parse(&format!("{address}/list.toml")).unwrap();
+    updater.change(url.clone());
+    assert_eq!(updater.state(0), ListState::Downloading);
+    let missing = outcome(&mut updater);
+    let ListState::Unavailable(failure) = updater.state(0) else { panic!("{:?}", updater.state(0)) };
+    assert_eq!(Notice::of(&missing.outcome), Notice::Failed(failure.clone()));
+    assert!(!Notice::of(&missing.outcome).taken());
+    assert_eq!(updater.state(3), ListState::Channels(3), "the list shown stays");
+    answer(&answers, "/list.toml", 200, &one("One"));
+    updater.change(url);
+    let arrived = outcome(&mut updater);
+    assert_eq!(Notice::of(&arrived.outcome), Notice::Saved(1));
+    assert!(Notice::of(&arrived.outcome).taken() && Notice::Downloading.taken());
+    assert_eq!(updater.state(0), ListState::Empty, "a list arrived clears the failure");
+}

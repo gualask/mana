@@ -1,7 +1,7 @@
 //! The drawing of the settings screen: the list's URL and state, the rows,
 //! and the page's QR code.
 
-use mana_core::catalog::update::Updater;
+use mana_core::catalog::update::{self, Updater};
 use mana_core::language::{Language, Localized};
 use mana_core::text;
 use url::Url;
@@ -45,10 +45,10 @@ impl App {
     fn list_summary(&self, language: Language) -> String {
         match self.list_state() {
             ListState::Tests(count) => text!(language, "settings-test-list", count = count),
-            ListState::Channels(count) => text!(language, "settings-channels", count = count),
-            ListState::Downloading => text!(language, "settings-list-downloading"),
-            ListState::Unavailable(reason) => text!(language, "settings-list-unavailable", reason = reason.text(language)),
-            ListState::NotSet | ListState::Empty => text!(language, "settings-no-channels"),
+            ListState::List(update::ListState::Channels(count)) => text!(language, "settings-channels", count = count),
+            ListState::List(update::ListState::Downloading) => text!(language, "settings-list-downloading"),
+            ListState::List(update::ListState::Unavailable(reason)) => text!(language, "settings-list-unavailable", reason = reason.text(language)),
+            ListState::List(update::ListState::NotSet | update::ListState::Empty) => text!(language, "settings-no-channels"),
         }
     }
 

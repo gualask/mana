@@ -9,6 +9,7 @@ use mana_core::session::{Program, STREAM_EXTENSION};
 use mana_core::text;
 
 use mana_core::catalog::logos::room_for_logos;
+use mana_core::catalog::update;
 
 use super::channel_list::{self, LOGO_SIZE, draw_logo};
 use super::gfx::Renderer;
@@ -102,10 +103,10 @@ impl App {
             return self.folder_status(language);
         }
         match self.list_state() {
-            ListState::Downloading => Some(text!(language, "home-list-downloading")),
-            ListState::Unavailable(reason) => Some(text!(language, "home-list-unavailable", reason = reason.text(language))),
-            ListState::NotSet => Some(text!(language, "home-list-not-set")),
-            ListState::Tests(_) | ListState::Channels(_) | ListState::Empty => None,
+            ListState::List(update::ListState::Downloading) => Some(text!(language, "home-list-downloading")),
+            ListState::List(update::ListState::Unavailable(reason)) => Some(text!(language, "home-list-unavailable", reason = reason.text(language))),
+            ListState::List(update::ListState::NotSet) => Some(text!(language, "home-list-not-set")),
+            ListState::Tests(_) | ListState::List(update::ListState::Channels(_) | update::ListState::Empty) => None,
         }
     }
 

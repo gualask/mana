@@ -3,7 +3,7 @@
 //! language; on the right the QR code of the page where the phone sends a
 //! new URL. The page is served while the screen is open.
 
-use mana_core::catalog::update::{self, Outcome, Ticket, Update, Updater};
+use mana_core::catalog::update::{self, Ticket, Update, Updater};
 use mana_core::language::{Language, Localized};
 use mana_core::text;
 use url::Url;
@@ -63,12 +63,8 @@ impl Row {
 /// What the screen says of the last download asked, kept as it happened:
 /// it reads in the language of each frame.
 enum Notice {
-    Downloading,
-    /// Saved with this many channels.
-    Saved(usize),
-    /// Taken with this many channels, but not kept across power-offs.
-    Loaded(usize),
-    Failed(update::Failure),
+    /// What the download came to.
+    List(update::Notice),
     /// A refresh asked without a URL.
     NoAddress,
     /// A refresh asked while the tests' list is in use.
@@ -80,17 +76,17 @@ enum Notice {
 impl Notice {
     /// Whether the list was taken.
     fn taken(&self) -> bool {
-        matches!(self, Self::Downloading | Self::Saved(_) | Self::Loaded(_))
+        matches!(self, Self::List(notice) if notice.taken())
     }
 }
 
 impl Localized for Notice {
     fn text(&self, language: Language) -> String {
         match self {
-            Self::Downloading => text!(language, "notice-downloading"),
-            Self::Saved(count) => text!(language, "notice-saved", count = count),
-            Self::Loaded(count) => text!(language, "notice-loaded", count = count),
-            Self::Failed(failure) => {
+            Self::List(update::Notice::Downloading) => text!(language, "notice-downloading"),
+            Self::List(update::Notice::Saved(count)) => text!(language, "notice-saved", count = count),
+            Self::List(update::Notice::Loaded(count)) => text!(language, "notice-loaded", count = count),
+            Self::List(update::Notice::Failed(failure)) => {
                 let reason = failure.text(language);
                 text!(language, "notice-not-saved", reason = reason)
             }
@@ -117,7 +113,7 @@ impl Setup {
     }
 
     fn wait(&mut self, ticket: Ticket, request: Option<Request>) {
-        self.notice = Some(Notice::Downloading);
+        self.notice = Some(Notice::List(update::Notice::Downloading));
         self.waiting = Some((ticket, request));
     }
 
@@ -128,11 +124,7 @@ impl Setup {
             return;
         }
         let Some((_, request)) = self.waiting.take() else { return };
-        let notice = match &update.outcome {
-            Outcome::Channels { channels, kept: true } => Notice::Saved(channels.len()),
-            Outcome::Channels { channels, kept: false } => Notice::Loaded(channels.len()),
-            Outcome::Failed(failure) => Notice::Failed(failure.clone()),
-        };
+        let notice = Notice::List(update::Notice::of(&update.outcome));
         if let Some(request) = request {
             request.answer(notice.taken(), notice.text(language));
         }

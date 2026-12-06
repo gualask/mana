@@ -136,8 +136,8 @@ start and emptied beyond 4 MB.
 The screens and the phone page are in English or Italian
 ([language](../crates/core/src/language/mod.rs)). The texts are in one
 Fluent catalog per language, `en.ftl` and `it.ftl` in the same folder,
-shared with the core's messages and built into the binary, so the desktop
-app will read the same ones. On webOS a native app can instead install
+shared with the core's messages and the desktop app and built into the
+binary. On webOS a native app can instead install
 `cstrings.json` files that the system's ResBundle reads, as moonlight-tv
 does, converting them from its gettext catalogs for the TV only; that
 ties the texts to webOS. At start the

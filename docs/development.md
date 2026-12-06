@@ -27,13 +27,16 @@ Homebrew or `MANA_FFMPEG`, and builds only on the desktop:
 cargo run -p mana-desktop --release -- --list https://lists.example/list.toml
 ```
 
-The URL is kept in the app's data folder (`~/Library/Application
-Support/Mana` on macOS) and used from then on. The app opens on a home
-screen, as the TV does, and its keys are the remote's: the arrows move by
-a row, Page Up and Page Down by a page, right goes to «Search» and
-«Settings»; Enter chooses, and over a video opens the list, where left and
-right move by a page; Esc goes back a level, hides the list, then stops
-the video.
+The URL can also be typed or pasted in «Settings», where the TV shows its
+page for the phone; either way it is kept in the app's data folder
+(`~/Library/Application Support/Mana` on macOS), with the language chosen
+there, and used from then on; «Automatic» follows the system's locale, read
+as the TV app's desktop build reads it ([language](tv-app.md#language)).
+The app opens on a home screen, as the TV does, and its keys are the
+remote's: the arrows move by a row, Page Up and Page Down by a page, right
+goes to «Search» and «Settings»; Enter chooses, and over a video opens the
+list, where left and right move by a page; Esc goes back a level, closes
+the settings, hides the list, then stops the video.
 
 ## Lab
 

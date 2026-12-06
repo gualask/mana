@@ -1,8 +1,9 @@
 //! The window: the home screen while nothing plays, as on the TV, over
-//! the background the TV's screens share; else the video over the whole of
-//! it, the list on the left while open, the status at the top while there
-//! is something to say. The volume's bar shows at the bottom of both a
-//! moment after the volume changes.
+//! the background the TV's screens share, and the settings over it while
+//! open (setup.rs); else the video over the whole of it, the list on the
+//! left while open, the status at the top while there is something to
+//! say. The volume's bar shows at the bottom of both a moment after the
+//! volume changes.
 
 use mana_core::catalog::logos::{BOX, Placeholder};
 use mana_core::look;
@@ -12,6 +13,8 @@ use rune::tok::{self, TextStyle};
 use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Shape, SurfaceFit, canvas, col, el, oklch, row, text};
 
 use crate::app::{App, Focus, Kind, Note, Row};
+
+mod setup;
 
 const PANEL_WIDTH: f32 = 520.0;
 /// The home screen's rows, as wide as the TV's for a 720p window.
@@ -35,7 +38,11 @@ const LEVEL_WIDTH: f32 = 40.0;
 const SPEAKER: f32 = 24.0;
 
 pub fn view(app: &App, _: &mut Cx<App>) -> El {
-    let root = if app.home() { home(app) } else { watching(app) };
+    let root = match () {
+        _ if !app.home() => watching(app),
+        _ if app.setup.open => setup::setup(app),
+        _ => home(app),
+    };
     if app.volume_shown() { root.child(volume(app)) } else { root }
 }
 
@@ -52,14 +59,21 @@ fn home(app: &App) -> El {
         .child(button(app, Focus::Search, text!(app.language, "search")))
         .child(button(app, Focus::Settings, text!(app.language, "settings")));
     let top = row().w_full().items_start().child(heading).child(el().grow(1.0)).child(buttons);
-    let mut page = col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).px(64.0).pt(40.0).pb(20.0).gap(16.0).child(top);
+    let mut page = col().gap(16.0).child(top);
     if let Some(status) = app.status() {
         page = page.child(text(status).font(DETAIL).color(t.text_secondary).wrap());
     }
     let rows = col().w(HOME_ROWS_WIDTH).grow(1.0).min_h(0.0).child(rows(app));
     let hint = text(text!(app.language, "desktop-home-hint")).font(DETAIL).color(t.text_secondary).wrap();
+    screen(app, page.child(rows).child(hint))
+}
+
+/// A screen without a video, as on the TV: `page` within its margins, over
+/// the background the TV's screens share.
+fn screen(app: &App, page: El) -> El {
     let background = el().key("background").w_full().h_full().pixels_fit(&app.background, SurfaceFit::Fill);
-    el().w_full().h_full().fill(Color::BLACK).child(background).child(page.child(rows).child(hint))
+    let page = page.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).px(64.0).pt(40.0).pb(20.0);
+    el().w_full().h_full().fill(Color::BLACK).child(background).child(page)
 }
 
 /// A button at the top of the home screen, filled as a row when focused.
@@ -122,8 +136,10 @@ fn title(app: &App) -> String {
     let (focus, count) = ((level.focus + 1).min(level.rows.len()), level.rows.len());
     match &level.kind {
         Kind::List => text!(app.language, "channels-header", focus = focus, count = count),
-        Kind::Folder(_) => text!(app.language, "channels-folder-header", folder = level.title.as_str(), focus = focus, count = count),
-        Kind::Signals(_) => format!("{} · {focus}/{count}", level.title),
+        Kind::Folder(folder) => {
+            text!(app.language, "channels-folder-header", folder = folder.title(app.language).as_ref(), focus = focus, count = count)
+        }
+        Kind::Signals(event) => format!("{} · {} · {focus}/{count}", text!(app.language, "signals-title"), event.title(app.language)),
     }
 }
 
@@ -166,7 +182,12 @@ fn focus_fill() -> Color {
 
 /// The time of an event that has started, in the green both apps show.
 fn started() -> Color {
-    rune::color::hex(&format!("#{:06x}", look::GREEN)).expect("an RGB colour")
+    rgb(look::GREEN)
+}
+
+/// A colour the apps share, given as RGB.
+fn rgb(value: u32) -> Color {
+    rune::color::hex(&format!("#{value:06x}")).expect("an RGB colour")
 }
 
 /// The row's logo fitted in its box; while it has none, or it has not

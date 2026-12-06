@@ -238,7 +238,15 @@ phone-closed-meanwhile = Impostazioni chiuse sulla TV: guarda la TV per l'esito.
 
 ## Desktop
 
-desktop-list-not-set = Nessuna lista: avvia Mana con --list e l'indirizzo della lista
+desktop-list-not-set = Nessuna lista: scrivi il suo indirizzo nelle Impostazioni
+desktop-settings-address = Indirizzo di una nuova lista (TOML)
+desktop-settings-hint = ↑ ↓ scegli · Invio prende l'indirizzo, aggiorna la lista o cambia lingua · ← → lingua · Esc indietro
+desktop-notice-loaded = Lista caricata: { $count ->
+    [one] { $count } canale
+   *[other] { $count } canali
+    }, ma non resterà al prossimo avvio
+desktop-notice-not-saved = Non salvata: { $reason }. Mana tiene la lista di prima.
+desktop-notice-no-address = Nessun indirizzo: scrivilo qui sopra
 desktop-hint = ↑ ↓ riga · ← → pagina · Invio sceglie · Esc indietro · Spazio pausa · + − volume · M muto
 desktop-home-hint = ↑ ↓ riga · Pag ↑ ↓ pagina · → Cerca e Impostazioni · Invio sceglie · Esc indietro · + − volume · M muto
 desktop-muted = Muto

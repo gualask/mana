@@ -1,8 +1,9 @@
 //! The language of the texts the apps show: English or Italian, the
 //! viewer's choice from the settings (kept in the data directory the app
-//! gives), else the TV's own, else English. Every message the core hands
-//! to a screen is a value that turns into text in either language
-//! (`Localized`); its `Display`, for the log, is the English text.
+//! gives), else the device's own (the TV's, the system's on the desktop),
+//! else English. Every message the core hands to a screen is a value that
+//! turns into text in either language (`Localized`); its `Display`, for
+//! the log, is the English text.
 //!
 //! The texts themselves are in one Fluent catalog per language, `en.ftl`
 //! and `it.ftl` next to this file, built into the binary and shared by the

@@ -2,11 +2,12 @@
 //! arrows move among the rows and, with right and left, to «Search» and
 //! «Settings» and back; Enter chooses (a folder opens, a channel or a
 //! signal plays, an event with several signals shows them); Esc goes back
-//! a level. Over a video Enter opens the list, where left and right move by
-//! a page; Esc goes back a level, then hides the list, then stops the
-//! video. Page Up and Page Down move by a page wherever the rows show.
-//! Space pauses and resumes what plays, + and − change the volume, M mutes
-//! it.
+//! a level; Enter on «Settings» opens them (setup.rs, which takes the keys
+//! while they are open). Over a video Enter opens the list, where left and
+//! right move by a page; Esc goes back a level, then hides the list, then
+//! stops the video. Page Up and Page Down move by a page wherever the rows
+//! show. Space pauses and resumes what plays, + and − change the volume,
+//! M mutes it.
 
 use mana_core::catalog::{Channel, Folder, Play};
 use mana_core::playback::Settings;
@@ -25,6 +26,7 @@ impl App {
     pub fn on_key(&mut self, event: &KeyEvent) -> bool {
         match &event.key {
             Key::Text(text) => self.typed(text),
+            key if self.setup.open => self.on_setup(key),
             Key::Escape => self.go_back(),
             key if self.home() => self.on_home(key),
             Key::Enter if !self.list_open => {
@@ -42,6 +44,10 @@ impl App {
     /// buttons and back, as on the TV.
     fn on_home(&mut self, key: &Key) -> bool {
         self.focus = match (key, self.focus) {
+            (Key::Enter, Focus::Settings) => {
+                self.open_setup();
+                return true;
+            }
             (Key::Right, Focus::Rows) => Focus::Search,
             (Key::Right, Focus::Search) => Focus::Settings,
             (Key::Left, Focus::Settings) => Focus::Search,
@@ -130,18 +136,18 @@ impl App {
             // A signal plays under the name of its event, as on the TV.
             Action::Signal(selection) => {
                 let event = match &level.kind {
-                    Kind::Signals(event) => event.clone(),
+                    Kind::Signals(event) => event.title(self.language).into_owned(),
                     _ => name,
                 };
                 self.play(event, Program::Source(selection.clone()));
             }
             Action::Channel(channel) => match channel.play.clone() {
-                Err(error) => self.note = Note::Unplayable(name, error),
-                Ok(Play::Folder(folder)) => self.open_folder(name, folder),
+                Err(error) => self.note = Note::Unplayable { channel: Box::new(channel.clone()), error },
+                Ok(Play::Folder(folder)) => self.open_folder(channel.clone(), &folder),
                 Ok(Play::Stream(playable)) => self.play(name, Program::Live(playable)),
                 Ok(Play::Source(selection)) if selection.source.sources.is_some() => {
                     let asking = Candidates::ask(&selection);
-                    self.asking = Some((name, selection, asking));
+                    self.asking = Some((channel.clone(), selection, asking));
                     self.note = Note::SignalsAsking;
                 }
                 Ok(Play::Source(selection)) => self.play(name, Program::Source(selection)),
@@ -149,29 +155,20 @@ impl App {
         }
     }
 
-    fn open_folder(&mut self, title: String, folder: Folder) {
-        let copy = self.folders.open(&folder);
+    /// Opens the `folder` of `channel`, with the events of its copy.
+    fn open_folder(&mut self, channel: Channel, folder: &Folder) {
+        let copy = self.folders.open(folder);
         let rows = copy.as_deref().map(|channels| rows(channels, &folder.name, self.language)).unwrap_or_default();
         self.note = if rows.is_empty() { Note::FolderLoading } else { Note::None };
-        self.levels.open(Level { kind: Kind::Folder(folder.name), title, rows, focus: 0 });
+        self.levels.open(Level { kind: Kind::Folder(channel), rows, focus: 0 });
         self.version += 1;
     }
 
     /// Asks the open folder's source again, if its events are old: as the
     /// list opens over the video.
     fn refresh_folder(&mut self) {
-        let Some(name) = self.levels.iter().rev().find_map(|l| match &l.kind {
-            Kind::Folder(name) => Some(name.clone()),
-            _ => None,
-        }) else {
-            return;
-        };
-        let folder = self.levels.list().rows.iter().find_map(|row| match &row.action {
-            Action::Channel(Channel { play: Ok(Play::Folder(folder)), .. }) if folder.name == name => Some(folder.clone()),
-            _ => None,
-        });
-        if let Some(folder) = folder {
-            self.folders.refresh(&folder);
+        if let Some(folder) = self.levels.iter().rev().find_map(Level::folder) {
+            self.folders.refresh(folder);
         }
     }
 

@@ -16,15 +16,8 @@ use crate::platform::DATA_DIR;
 pub(super) enum ListState<'a> {
     /// The tests' list or the made-up channels, never downloaded.
     Tests(usize),
-    Channels(usize),
-    /// No channels yet, and a download asked has not ended.
-    Downloading,
-    /// No channels, and why the last download failed.
-    Unavailable(&'a update::Failure),
-    /// No URL in the settings, and none chosen from the phone.
-    NotSet,
-    /// A list downloaded without channels.
-    Empty,
+    /// The list downloaded, as the updater gives its state.
+    List(update::ListState<'a>),
 }
 
 /// Made-up channels for the interface test, when there is no other list.
@@ -44,12 +37,8 @@ impl App {
         self.take_phone_request();
         while let Some(update) = self.updater.as_mut().and_then(Updater::poll) {
             self.answer_phone(&update);
-            match update.outcome {
-                update::Outcome::Channels { channels, .. } => {
-                    self.list_failure = None;
-                    self.replace_channels(channels);
-                }
-                update::Outcome::Failed(reason) => self.list_failure = Some(reason),
+            if let update::Outcome::Channels { channels, .. } = update.outcome {
+                self.replace_channels(channels);
             }
         }
         self.sync_page();
@@ -73,17 +62,13 @@ impl App {
         };
     }
 
-    /// The list's state: its channels, else a download still running, which
-    /// is newer than the last failure, else that failure.
+    /// The list's state: the tests' list, else the updater's
+    /// (`Updater::state`).
     pub(super) fn list_state(&self) -> ListState<'_> {
         let count = self.channels.len();
-        let Some(updater) = &self.updater else { return ListState::Tests(count) };
-        match &self.list_failure {
-            _ if count > 0 => ListState::Channels(count),
-            _ if updater.downloading() => ListState::Downloading,
-            Some(reason) => ListState::Unavailable(reason),
-            None if updater.url().is_none() => ListState::NotSet,
-            None => ListState::Empty,
+        match &self.updater {
+            Some(updater) => ListState::List(updater.state(count)),
+            None => ListState::Tests(count),
         }
     }
 }

@@ -1,8 +1,10 @@
 //! The levels the list goes through, as on the TV: the channels, a
-//! folder's events, an event's signals; each a list of rows.
+//! folder's events, an event's signals; each a list of rows. A level opened
+//! from a row keeps its channel, whose name each frame reads in its
+//! language.
 
 use mana_core::catalog::logos::room_for_logos;
-use mana_core::catalog::{Channel, Play};
+use mana_core::catalog::{Channel, Folder, Play};
 use mana_core::clock;
 use mana_core::language::Language;
 use mana_core::source::Selection;
@@ -36,18 +38,16 @@ impl Row {
     }
 }
 
-#[derive(PartialEq)]
 pub enum Kind {
     List,
-    /// The events of the folder with this name in the list.
-    Folder(String),
-    /// The signals of the event with this name.
-    Signals(String),
+    /// The events of a folder of the list: its channel.
+    Folder(Channel),
+    /// The signals of an event: its channel.
+    Signals(Channel),
 }
 
 pub struct Level {
     pub kind: Kind,
-    pub title: String,
     pub rows: Vec<Row>,
     pub focus: usize,
 }
@@ -57,7 +57,36 @@ impl Level {
     pub fn with_logos(&self) -> bool {
         room_for_logos(self.rows.iter().filter_map(Row::channel))
     }
+
+    /// The folder whose events it shows, if it is one.
+    pub fn folder(&self) -> Option<&Folder> {
+        match &self.kind {
+            Kind::Folder(Channel { play: Ok(Play::Folder(folder)), .. }) => Some(folder),
+            _ => None,
+        }
+    }
+
+    /// The key prefix of its rows: the list's, else the folder's name; none
+    /// over signals, whose labels are the source's.
+    fn prefix(&self) -> Option<&str> {
+        match &self.kind {
+            Kind::List => Some(LIST),
+            Kind::Folder(_) => self.folder().map(|folder| folder.name.as_str()),
+            Kind::Signals(_) => None,
+        }
+    }
+
+    /// Its channels' names and details again in `language`. The focus stays.
+    pub fn relabel(&mut self, language: Language) {
+        let Some(prefix) = self.prefix() else { return };
+        let channels: Vec<Channel> = self.rows.iter().filter_map(Row::channel).cloned().collect();
+        let relabelled = rows(&channels, prefix, language);
+        self.rows = relabelled;
+    }
 }
+
+/// The key prefix of the list's rows.
+pub(super) const LIST: &str = "l";
 
 /// The levels open, the list first: the list never closes, so there is
 /// always a level on top.
@@ -70,7 +99,7 @@ pub struct Levels {
 impl Levels {
     /// The list of `rows`, alone.
     pub fn new(rows: Vec<Row>) -> Self {
-        Self { list: Level { kind: Kind::List, title: String::new(), rows, focus: 0 }, opened: Vec::new() }
+        Self { list: Level { kind: Kind::List, rows, focus: 0 }, opened: Vec::new() }
     }
 
     pub fn list(&self) -> &Level {
@@ -141,20 +170,36 @@ pub(super) fn signal_row(i: usize, candidate: Candidate, selection: &Selection) 
 
 #[cfg(test)]
 mod tests {
+    use mana_core::catalog::m3u;
+
     use super::*;
+
+    /// A channel of an M3U list named `name`; unnamed when empty.
+    fn channel(name: &str) -> Channel {
+        m3u::parse(&format!("#EXTINF:-1,{name}\nhttps://a.invalid/one.m3u8\n")).remove(0)
+    }
 
     #[test]
     fn closing_goes_back_a_level_and_never_past_the_list() {
         let mut levels = Levels::new(Vec::new());
-        levels.open(Level { kind: Kind::Folder("f".into()), title: String::new(), rows: Vec::new(), focus: 0 });
-        levels.open(Level { kind: Kind::Signals("e".into()), title: String::new(), rows: Vec::new(), focus: 0 });
-        assert!(levels.depth() == 3 && levels.top().kind == Kind::Signals("e".into()));
+        levels.open(Level { kind: Kind::Folder(channel("F")), rows: Vec::new(), focus: 0 });
+        levels.open(Level { kind: Kind::Signals(channel("E")), rows: Vec::new(), focus: 0 });
+        assert!(levels.depth() == 3 && matches!(levels.top().kind, Kind::Signals(_)));
         levels.close();
-        assert!(levels.top().kind == Kind::Folder("f".into()));
+        assert!(matches!(levels.top().kind, Kind::Folder(_)));
         levels.close();
         levels.close();
         assert_eq!(levels.depth(), 1);
-        assert!(levels.top().kind == Kind::List, "the list stays");
-        assert!(levels.iter().map(|l| &l.kind).eq([&Kind::List]));
+        assert!(matches!(levels.top().kind, Kind::List), "the list stays");
+    }
+
+    #[test]
+    fn a_new_language_renames_the_rows_and_keeps_the_focus() {
+        let channels = [channel("One"), channel("")];
+        let mut level = Level { kind: Kind::List, rows: rows(&channels, LIST, Language::English), focus: 1 };
+        level.relabel(Language::Italian);
+        let titles: Vec<&str> = level.rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(titles, ["One", "Canale senza nome"]);
+        assert_eq!((level.focus, level.rows[1].key.as_str()), (1, "l-1"));
     }
 }

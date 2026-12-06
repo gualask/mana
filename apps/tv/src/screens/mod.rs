@@ -32,7 +32,7 @@ use language::Languages;
 pub use loader::REDRAW as LOADER_REDRAW;
 use logos::Logos;
 use mana_core::catalog::folder::Folders;
-use mana_core::catalog::update::{self, Updater};
+use mana_core::catalog::update::Updater;
 use mana_core::session::{Session, Stats};
 use quality_menu::QualityMenu;
 use play::Message;
@@ -94,8 +94,6 @@ pub struct App {
     search: Option<Search>,
     /// The settings screen, while open.
     setup: Option<Setup>,
-    /// Why there is no list to show, if the update failed without one.
-    list_failure: Option<update::Failure>,
     channels_open: bool,
     logos: Logos,
     /// Open over the video with Right, while the live stream offers heights.
@@ -139,7 +137,6 @@ impl App {
             search_focused: false,
             search: None,
             setup: None,
-            list_failure: None,
             channels_open: false,
             logos: Logos::new(IMAGE_SLOTS, Path::new(DATA_DIR)),
             quality_menu: None,

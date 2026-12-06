@@ -14,11 +14,11 @@ fn a_locale_is_italian_only_when_its_language_is() {
 }
 
 #[test]
-fn the_menu_comes_before_the_tv_and_the_tv_before_english() {
+fn the_menu_comes_before_the_device_and_the_device_before_english() {
     let italian_tv = Ok("it-IT".to_string());
     assert_eq!(resolve(Choice::English, Some(&italian_tv)), (Language::English, Origin::Menu));
     assert_eq!(resolve(Choice::Italian, None), (Language::Italian, Origin::Menu));
-    assert_eq!(resolve(Choice::Automatic, Some(&italian_tv)), (Language::Italian, Origin::Tv("it-IT".into())));
+    assert_eq!(resolve(Choice::Automatic, Some(&italian_tv)), (Language::Italian, Origin::Device("it-IT".into())));
     let german_tv = Ok("de-DE".to_string());
     assert_eq!(resolve(Choice::Automatic, Some(&german_tv)).0, Language::English);
     let failed = Err("timeout".to_string());
@@ -31,9 +31,9 @@ fn the_choice_is_kept_and_an_unknown_one_is_automatic() {
     let dir = std::env::temp_dir().join(format!("mana-language-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(Choice::load(&dir), Choice::Automatic);
-    Choice::English.save(&dir).unwrap();
+    Choice::English.save(&dir);
     assert_eq!(Choice::load(&dir), Choice::English);
-    Choice::Italian.save(&dir).unwrap();
+    Choice::Italian.save(&dir);
     assert_eq!(Choice::load(&dir), Choice::Italian);
     std::fs::write(dir.join(choice::FILE), "klingon").unwrap();
     assert_eq!(Choice::load(&dir), Choice::Automatic);

@@ -1,14 +1,15 @@
 //! Mana on the desktop, an alpha: the channel list of a URL, its folders
 //! and signals, played through the core's viewing session by a backend
-//! that decodes in software (backend/). The list's URL is given once with
-//! `--list URL` and kept, as the phone sets it on the TV.
+//! that decodes in software (backend/). The list's URL is typed in the
+//! settings, as the phone sends it to the TV, or given with `--list URL`;
+//! either is kept for the next starts.
 //!
 //! It opens on a home screen, as the TV does. Keys: ↑ ↓ move by a row,
 //! Page Up and Page Down by a page, → and ← go to «Search» and «Settings»
-//! and back; Enter chooses, and over a video opens the list, where ← → move
-//! by a page; Esc goes back a level, hides the list, stops the video; Space
-//! pauses and resumes from the live point, + and − change the volume, M
-//! mutes it.
+//! and back; Enter chooses, opens the settings, and over a video opens the
+//! list, where ← → move by a page; Esc goes back a level, closes the
+//! settings, hides the list, stops the video; Space pauses and resumes
+//! from the live point, + and − change the volume, M mutes it.
 
 mod app;
 mod awake;
@@ -17,7 +18,6 @@ mod view;
 
 use std::path::PathBuf;
 
-use mana_core::language::Language;
 use rune::{AppSpec, Chrome, KeyEvent, Tx, Waker};
 use url::Url;
 
@@ -33,7 +33,7 @@ fn main() {
 fn start() -> App {
     let args = rune::extra_args();
     let list = args.iter().position(|a| a == "--list").and_then(|at| args.get(at + 1)).and_then(|url| Url::parse(url).ok());
-    App::new(&data_dir(), list, language())
+    App::new(&data_dir(), list)
 }
 
 fn setup(app: &mut App, waker: Waker) {
@@ -48,8 +48,8 @@ fn on_key(app: &mut App, event: &KeyEvent, _: &mut Tx) -> bool {
     app.on_key(event)
 }
 
-/// Where the list, its copies and the device identifier are kept, as each
-/// system wants an app's data.
+/// Where the list, its copies, the language chosen and the device
+/// identifier are kept, as each system wants an app's data.
 fn data_dir() -> PathBuf {
     let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     if cfg!(target_os = "macos") {
@@ -61,7 +61,3 @@ fn data_dir() -> PathBuf {
     }
 }
 
-/// Italian when the system's locale is, else English.
-fn language() -> Language {
-    Language::environment_locale().map_or(Language::English, |code| Language::of_locale(&code))
-}
