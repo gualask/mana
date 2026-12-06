@@ -3,9 +3,10 @@
 //! the search (search.rs) over it while open; else the video over the
 //! whole of it, the list on the left while open, the information at the
 //! bottom while it shows (info.rs), the quality menu at the top right
-//! while open (quality.rs) and a note at the top while there is one. The
-//! volume's bar shows at the bottom of both a moment after the volume
-//! changes (volume.rs).
+//! while open (quality.rs) and a note at the top while there is one. Over
+//! either, the signals' menu at the top left while open (signals.rs), and
+//! the volume's bar at the bottom a moment after the volume changes
+//! (volume.rs).
 //!
 //! Rune's boxes do not shrink by default: a text kept to one line is
 //! `truncate`d, which lets it shrink and cuts it with «…», and a text that
@@ -24,6 +25,7 @@ mod info;
 mod quality;
 mod search;
 mod setup;
+mod signals;
 mod volume;
 
 const PANEL_WIDTH: f32 = 520.0;
@@ -45,6 +47,10 @@ pub fn view(app: &App, _: &mut Cx<App>) -> El {
         _ if app.setup.open => setup::setup(app),
         _ if app.searching() => search::search(app),
         _ => home(app),
+    };
+    let root = match &app.signals {
+        Some(menu) if app.signals_open => root.child(signals::signals(menu, app.language)),
+        _ => root,
     };
     if app.volume_shown() { root.child(volume::volume(app)) } else { root }
 }
@@ -160,7 +166,6 @@ fn title(app: &App) -> String {
             text!(app.language, "channels-folder-header", folder = folder.title(app.language).as_ref(), focus = focus, count = count)
         }
         Kind::Search => text!(app.language, "desktop-search-header", query = app.search.query.text.trim(), focus = focus, count = count),
-        Kind::Signals(event) => format!("{} · {} · {focus}/{count}", text!(app.language, "signals-title"), event.title(app.language)),
     }
 }
 
@@ -228,7 +233,7 @@ fn rgb(value: u32) -> Color {
 /// come, the box with its placeholder.
 fn logo(app: &App, item: &Row) -> El {
     let frame = el().w(LOGO_SIZE.0).h(LOGO_SIZE.1).radius(4.0);
-    let Some(channel) = item.channel() else { return frame };
+    let channel = &item.channel;
     if let Some(pixels) = channel.logo.as_deref().and_then(|url| app.logos.get(url)) {
         return frame.pixels_fit(pixels, SurfaceFit::Fit);
     }
@@ -241,7 +246,7 @@ fn logo(app: &App, item: &Row) -> El {
 }
 
 /// The note over the video while there is one: a folder or a channel that
-/// does not open, the signals asked. What plays and its state are the
+/// does not open. What plays and its state are the
 /// information panel's.
 fn note(app: &App) -> Option<El> {
     if matches!(app.note, Note::None) {

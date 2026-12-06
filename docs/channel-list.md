@@ -110,7 +110,7 @@ is not listed when its source says so: the catalogue leaves it out with
 Mana does not guess how long an event lasts. Left opens the
 menu again while it plays,
 with the one in use marked, to choose another
-([signals_menu.rs](../apps/tv/src/screens/signals_menu.rs)).
+([session/signals.rs](../crates/core/src/session/signals.rs)).
 
 Mana does not pass to another candidate by itself: one that does not
 resolve, or whose stream cannot be opened or plays no more, ends playback,

@@ -13,6 +13,7 @@ mod candidates;
 mod guard;
 pub mod info;
 pub mod quality;
+pub mod signals;
 mod reopen;
 mod stats;
 

@@ -1,8 +1,9 @@
 //! The window's state: the home screen while nothing plays, the video
 //! with the list over it while something does; the levels of the list
 //! (levels.rs) and what the keys do with them (keys.rs); what the threads
-//! bring, the list, a folder's events, an event's signals, the logos
-//! (logos.rs); the settings screen (setup.rs); the search (search.rs); what
+//! bring, the list, a folder's events, the logos (logos.rs); the signals
+//! of a channel, as the core's menu keeps them (signals.rs); the settings
+//! screen (setup.rs); the search (search.rs); the volume (volume.rs); what
 //! plays, through the core's viewing session; and what the status says
 //! (note.rs).
 
@@ -17,8 +18,8 @@ use mana_core::language::{Choice, Language};
 use mana_core::look;
 use mana_core::session::info::{Info, Panel};
 use mana_core::session::quality::Menu;
-use mana_core::session::{Candidates, Program, Session, chosen_at_once};
-use mana_core::source::Selection;
+use mana_core::session::Session;
+use mana_core::session::signals;
 use rune::{NativeSurface, Pixels, Tx};
 use url::Url;
 
@@ -28,23 +29,23 @@ mod logos;
 mod note;
 mod search;
 pub mod setup;
+mod signals_menu;
+mod volume;
 
-pub use levels::{Action, Kind, Level, Levels, Row};
-use levels::{rows, signal_row};
+pub use levels::{Kind, Level, Levels, Row};
+use levels::rows;
 use logos::Logos;
 pub use note::Note;
 use search::Search;
 use setup::Setup;
 
 use crate::awake::Awake;
-use crate::backend::{self, Volume};
+use crate::backend::{self, Screen, Volume};
 
 /// How often to look at what the threads brought. The video's pictures wake
 /// the window themselves: since anomalyco/rune#1141 was fixed, every picture
 /// pushed at 50 fps is drawn without the window asking for frames.
 const IDLE: Duration = Duration::from_millis(100);
-/// How long the volume's bar shows after the volume changed.
-const VOLUME_SHOWN: Duration = Duration::from_secs(2);
 
 /// What has the focus on the home screen: a row, or one of the buttons
 /// at the top right, reached with right as on the TV.
@@ -59,6 +60,9 @@ pub struct App {
     /// Where the list, its copies and the language chosen are kept.
     data: PathBuf,
     pub surface: NativeSurface,
+    /// How late the surface's pictures reach the screen, which Rune's
+    /// frames tell.
+    pub screen: Screen,
     /// The background of the screens without a video.
     pub background: Pixels,
     pub language: Language,
@@ -78,8 +82,11 @@ pub struct App {
     pub search: Search,
     folders: Folders,
     pub logos: Logos,
-    /// The signals asked of an event: its channel and the item asked.
-    asking: Option<(Channel, Selection, Candidates)>,
+    /// The signals of the channel chosen last, when its source gives
+    /// several: they stay while one plays, for left.
+    pub signals: Option<signals::Menu>,
+    /// The signals' menu is open over what shows.
+    pub signals_open: bool,
     pub session: Session,
     /// When the information panel shows over the video.
     pub info: Panel,
@@ -96,6 +103,7 @@ pub struct App {
 impl App {
     pub fn new(data: &Path, list: Option<Url>) -> Self {
         let (surface, volume) = (NativeSurface::new(), Volume::default());
+        let screen = Screen::new(surface.clone());
         let choice = Choice::load(data);
         let language = setup::resolved(choice);
         // The list given at start is chosen, as the phone chooses it on the
@@ -107,8 +115,9 @@ impl App {
         let rows = saved.as_deref().map(|channels| rows(channels, levels::LIST, language)).unwrap_or_default();
         Self {
             data: data.to_path_buf(),
-            session: Session::new(backend::open(surface.clone(), volume.clone())),
+            session: Session::new(backend::open(surface.clone(), screen.clone(), volume.clone())),
             surface,
+            screen,
             background: background(),
             volume,
             volume_changed: None,
@@ -124,7 +133,8 @@ impl App {
             search: Search::new(Index::new(Vec::new())),
             folders: Folders::new(data),
             logos: Logos::new(data),
-            asking: None,
+            signals: None,
+            signals_open: false,
             info: Panel::default(),
             quality_menu: None,
             note: Note::None,
@@ -145,9 +155,8 @@ impl App {
     /// Takes what the threads brought and keeps the focused row in view;
     /// whether the window must be drawn again.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = self.take_list() | self.take_folders() | self.take_signals() | self.logos.take();
-        // The volume's bar goes once its time is up.
-        changed |= self.volume_changed.take_if(|at| at.elapsed() >= VOLUME_SHOWN).is_some();
+        let mut changed = self.take_list() | self.take_folders() | self.refresh_signals() | self.logos.take();
+        changed |= self.volume_bar_gone();
         if let Some(stats) = self.session.stats() {
             self.info.follow(&stats);
         }
@@ -234,36 +243,6 @@ impl App {
         if matches!(self.note, Note::FolderLoading | Note::FolderFailed(_)) {
             self.note = Note::None;
         }
-    }
-
-    fn take_signals(&mut self) -> bool {
-        let Some(answer) = self.asking.as_ref().and_then(|(_, _, asking)| asking.poll()) else { return false };
-        let (event, selection, _) = self.asking.take().expect("asked");
-        match answer {
-            Ok(candidates) if chosen_at_once(&candidates).is_some() => {
-                let chosen = Selection { candidate: chosen_at_once(&candidates).cloned(), ..selection };
-                self.play(event.title(self.language).into_owned(), Program::Source(chosen));
-            }
-            Ok(candidates) => {
-                let rows = candidates.into_iter().enumerate().map(|(i, c)| signal_row(i, c, &selection)).collect();
-                self.levels.open(Level { kind: Kind::Signals(event), rows, focus: 0 });
-                self.version += 1;
-                self.note = Note::None;
-            }
-            Err(failure) => self.note = Note::SignalsNone(failure),
-        }
-        true
-    }
-
-    /// Raises or lowers the volume a step, or mutes it or not.
-    pub(super) fn change_volume(&mut self, change: impl FnOnce(&Volume)) {
-        change(&self.volume);
-        self.volume_changed = Some(Instant::now());
-    }
-
-    /// Whether the volume changed a moment ago: its bar shows.
-    pub fn volume_shown(&self) -> bool {
-        self.volume_changed.is_some_and(|at| at.elapsed() < VOLUME_SHOWN)
     }
 
     /// What the information panel says over the video, while it shows.

@@ -50,7 +50,7 @@ impl Logos {
         let mut near: Vec<usize> = (focus.saturating_sub(AROUND)..(focus + AROUND + 1).min(rows.len())).collect();
         near.sort_by_key(|&i| i.abs_diff(focus));
         let mut missing = Vec::new();
-        for url in near.into_iter().filter_map(|i| rows[i].channel()?.logo.as_deref()) {
+        for url in near.into_iter().filter_map(|i| rows[i].channel.logo.as_deref()) {
             match self.shown.get_mut(url) {
                 Some(shown) => shown.near = self.tick,
                 None if !self.failed.contains(url) => missing.push(url),

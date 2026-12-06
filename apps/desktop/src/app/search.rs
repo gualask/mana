@@ -1,8 +1,8 @@
 //! The search, as the TV's: a field where the text is typed, and what it
 //! finds as the text grows in the core's index of the list, as a level of
 //! rows over those open. Up and down move among the results and Enter
-//! plays one, as on a level of the list; an event's signals open over the
-//! search, which stays under what it played; Esc closes it. There is one
+//! plays one, as on a level of the list; an event's signals open in their
+//! menu over the search, which stays under what it played; Esc closes it. There is one
 //! search, as on the TV: «Search» goes back to it while it is open.
 
 use mana_core::catalog::Channel;

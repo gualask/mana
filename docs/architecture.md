@@ -171,7 +171,7 @@ Cargo.toml                  # workspace
 crates/core/                # mana-core: no platform dependency; of the screens, only their texts and shared look
   build.rs                  # shim and FFmpeg: bundled for the TV, MANA_FFMPEG or Homebrew on the desktop
   src/
-    session/                # viewing, its guard against 30 s without pictures (guard.rs), reopening (reopen.rs, its policy and budget in reopen/policy.rs), viewing state and merged statistics (stats.rs), what the information panel says and when it shows (info.rs), the quality menu's options and focus (quality.rs)
+    session/                # viewing, its guard against 30 s without pictures (guard.rs), reopening (reopen.rs, its policy and budget in reopen/policy.rs), viewing state and merged statistics (stats.rs), what the information panel says and when it shows (info.rs), the quality menu's options and focus (quality.rs), the signals menu: the source asked, the signal in use and those failed (signals.rs)
     live/                   # playable.rs (a stream to play), hls/ (playlist, openings, downloader, variant choice, progress, stream to the demuxer, segments, AES-128 decryption, packed audio, continuous TS stream, MPEG-TS packets)
     playback/               # ports, demux, reader (demux thread), feeder/ (one opening, feeding, presentation), timeline, silence, ffmpeg/ (wrapper, and the C shim: shim.c with probe.c and mp4.c, transcoder.c for MPEG audio to AAC), fake.rs for the tests
     source/                 # source files: contract (mod.rs), reading (reading.rs), templates (template.rs), errors (error.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs, recipe calls in validate/calls.rs), engine (run/: flows and limits, failures, values and templates, operations, with list.map, the formats they read and AES in ops/)
@@ -184,13 +184,13 @@ apps/
     build.rs                # cfg(webos), crash.c, linker arguments of the binary
     src/
       main.rs               # composition and event loop
-      screens/              # home screen (home.rs), Settings (setup.rs), language in use (language.rs), arrival of the list (list_updates.rs), playing what is chosen (play.rs), folders open (folders.rs), search (search.rs, with its keyboard in search/keyboard.rs), signals (signals_menu.rs), over the video (video.rs, with the information panel in info.rs and the loading indicator in loader.rs), renderer, text, QR code, channel list, logos in texture slots, pointer zones
+      screens/              # home screen (home.rs), Settings (setup.rs), language in use (language.rs), arrival of the list (list_updates.rs), playing what is chosen (play.rs), folders open (folders.rs), search (search.rs, with its keyboard in search/keyboard.rs), signals menu drawn (signals_menu.rs), over the video (video.rs, with the information panel in info.rs and the loading indicator in loader.rs), renderer, text, QR code, channel list, logos in texture slots, pointer zones
       phone/                # page served to the phone while Settings is open: server, minimal HTTP, HTML
       palette.rs            # colours of the screens and of the page
       platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
-  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note, the settings and the search in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the information panel, the quality menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
+  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note, the settings, the search, the signals menu and the volume in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the information panel, the quality menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs and their way to the screen measured in screen.rs, audio, clock)
 ```
 
 `session` exists because two clients, the TV and the automated trials, and
@@ -217,10 +217,13 @@ The desktop app will be distributed for macOS, Windows and possibly Linux:
   the fallback if synchronisation costs too much. The decoding is the core's,
   behind its `decoder` feature (`playback/ffmpeg/decoder.c`, with libswscale
   and libswresample), which only the desktop enables; pictures go to
-  `NativeSurface` as NV12 when the clock reaches them, a late one dropped
-  before it is converted, and the audio goes to the system's output through
-  `cpal`, whose samples move the clock, at the app's own volume (the level
-  cubed, as mpv's goes). The output callback holds one lock at a time; at
+  `NativeSurface` as NV12 when the clock reaches them, ahead by the time
+  they take to reach the screen, a late one dropped before it is converted,
+  and the audio goes to the system's output through `cpal`, at the app's own
+  volume (the level cubed, as mpv's goes). The clock is the sample the
+  output plays at the instant `cpal` gives, after its buffer and the
+  device's latency (12.9 ms on a MacBook Air's speakers), and runs on
+  until the last sample handed out, as ffplay's runs. The output callback holds one lock at a time; at
   1080p50 it takes at most 16 µs of its 10.7 ms buffer, 4 µs with every
   core busy (29 November 2026), so the queue stays behind a mutex. While a video plays the display stays awake, through the
   IOKit assertion mpv and VLC take on macOS. The app is a workspace member left out of the
@@ -255,8 +258,19 @@ Constraints found in the trial with Rune:
 - Rune reports when the window's frames reach the screen
   (`App::on_frame_presented`, on macOS Metal, Windows DXGI and Wayland with
   `wp_presentation`, not on X11), not when a picture sent to `NativeSurface`
-  does: the presented position of the desktop backend comes from the audio
-  clock;
+  does: the presented position of the desktop backend is the time of the
+  last picture it pushed, as Starfish reports the last frame shown, and
+  the backend pairs each picture with the first frame that drew
+  it to measure its way to the screen
+  ([screen.rs](../apps/desktop/src/backend/screen.rs)). On a 60 Hz MacBook
+  Air it takes about 30 ms, and up to 66 ms: a window that draws every
+  refresh, as the app's does with 50 fps pictures and its 100 ms timer,
+  stays one or two refreshes behind the one Rune aims a frame at
+  (`FrameEncoded::presents_at`) once a frame was slow
+  ([anomalyco/rune#4098](https://github.com/anomalyco/rune/issues/4098)). Without it, the sound came 70 to 86 ms before the
+  picture in recordings of the window, against 18 to 20 ms with it, most
+  of which is the output's latency the recording leaves out (6 December
+  2026, `dev/tv/avsync.py`);
 - Rune's built-in `Player` is of no use: it uses AVFoundation and Media
   Foundation, does not exist on Linux and does not accept Mana's byte stream.
 

@@ -1,5 +1,5 @@
-//! What the status says: a note of what happened to a folder, an event's
-//! signals or the viewing asked, else the list's state while it has no
+//! What the status says: a note of what happened to a folder or the
+//! viewing asked, else the list's state while it has no
 //! channels, as the TV's home screen says it. What plays and its state are
 //! the information panel's (session::info).
 
@@ -16,8 +16,6 @@ pub enum Note {
     None,
     FolderLoading,
     FolderFailed(mana_core::source::run::Failure),
-    SignalsAsking,
-    SignalsNone(mana_core::source::run::Failure),
     Unplayable { channel: Box<Channel>, error: ChannelError },
     NotStarted(mana_core::session::Failure),
 }
@@ -29,8 +27,6 @@ impl App {
         Some(match &self.note {
             Note::FolderLoading => text!(language, "folder-loading"),
             Note::FolderFailed(failure) => text!(language, "folder-unavailable", reason = failure.text(language)),
-            Note::SignalsAsking => text!(language, "signals-asking"),
-            Note::SignalsNone(failure) => failure.text(language),
             Note::Unplayable { channel, error } => format!("{}: {}", channel.title(language), error.text(language)),
             Note::NotStarted(failure) => failure.text(language),
             Note::None => return self.list_status(),

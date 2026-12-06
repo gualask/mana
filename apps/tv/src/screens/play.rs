@@ -7,7 +7,7 @@ use mana_core::language::{Language, Localized};
 use mana_core::session::{Failure, Program};
 
 use super::App;
-use super::signals_menu::SignalsMenu;
+use mana_core::session::signals;
 use crate::settings;
 
 /// What the home screen says went wrong, kept as it happened: it reads in
@@ -69,7 +69,7 @@ impl App {
             Play::Stream(playable) => Program::Live(playable),
             // Several signals: the viewer chooses one, what plays goes on.
             Play::Source(selection) if selection.source.sources.is_some() => {
-                self.signals = Some(SignalsMenu::ask(name, selection));
+                self.signals = Some(signals::Menu::ask(name, selection));
                 self.signals_open = true;
                 return Ok(());
             }

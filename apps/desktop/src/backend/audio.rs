@@ -1,12 +1,14 @@
 //! The audio: each frame decoded at once, as stereo at the output's rate,
 //! queued with its timestamp, and taken by the system's output (cpal) on a
-//! thread of its own, which moves the clock to the sample it plays, at the
+//! thread of its own, which tells the clock when the system will play the
+//! samples it takes (their latency, the device's included), at the
 //! window's volume. Paused, or with nothing queued, the output plays
 //! silence and the clock stands.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use mana_core::playback::AudioCodec;
@@ -93,7 +95,11 @@ impl Audio {
         let stream = device
             .build_output_stream(
                 config,
-                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| play(&taken, &clock, out, channels, rate, volume.gain()),
+                move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    let stamp = info.timestamp();
+                    let heard_at = Instant::now() + stamp.playback.saturating_duration_since(stamp.callback);
+                    play(&taken, &clock, out, (channels, rate), heard_at, volume.gain())
+                },
                 |error| mana_core::log::log!("audio output: {error}"),
                 None,
             )
@@ -129,16 +135,19 @@ impl Audio {
     }
 }
 
-/// Fills `out`, of `channels` interleaved, from the queue at `gain`: stereo
-/// to the first two channels, silence elsewhere and when nothing is queued.
-fn play(queue: &Mutex<Queue>, clock: &Clock, out: &mut [f32], channels: usize, rate: u32, gain: f32) {
+/// Fills `out`, of `channels` interleaved at `rate`, from the queue at
+/// `gain`: stereo to the first two channels, silence elsewhere and when
+/// nothing is queued. The system plays its first frame at `heard_at`.
+fn play(queue: &Mutex<Queue>, clock: &Clock, out: &mut [f32], (channels, rate): (usize, u32), heard_at: Instant, gain: f32) {
     out.fill(0.0);
     let mut guard = queue.lock().unwrap();
     let queue = &mut *guard;
     if queue.paused {
         return;
     }
-    let mut heard = None;
+    let frame_ns = 1_000_000_000 / i64::from(rate);
+    // The first sample's time, and the end of the last.
+    let (mut first, mut end) = (None, 0);
     for frame in out.chunks_mut(channels) {
         let Some((pts, samples, played)) = queue.chunks.front_mut() else { break };
         let (left, right) = (samples[*played * 2], samples[*played * 2 + 1]);
@@ -146,7 +155,9 @@ fn play(queue: &Mutex<Queue>, clock: &Clock, out: &mut [f32], channels: usize, r
         if channels > 1 {
             frame[1] = right * gain;
         }
-        heard = Some(*pts + *played as i64 * 1_000_000_000 / i64::from(rate));
+        let at = *pts + *played as i64 * frame_ns;
+        first.get_or_insert(at);
+        end = at + frame_ns;
         *played += 1;
         if *played * 2 >= samples.len() {
             queue.chunks.pop_front();
@@ -155,13 +166,15 @@ fn play(queue: &Mutex<Queue>, clock: &Clock, out: &mut [f32], channels: usize, r
     }
     // One lock at a time: the video thread reads the clock often.
     drop(guard);
-    if let Some(pts) = heard {
-        clock.heard(pts);
+    if let Some(first) = first {
+        clock.heard(first, heard_at, end);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -171,19 +184,24 @@ mod tests {
         {
             let mut q = queue.lock().unwrap();
             q.chunks.push_back((1_000_000_000, vec![0.1, 0.2, 0.3, 0.4], 0));
-            q.chunks.push_back((2_000_000_000, vec![0.5, 0.6], 0));
+            q.chunks.push_back((1_002_000_000, vec![0.5, 0.6], 0));
             q.frames = 3;
         }
         // Four channels, three frames of them: the first two take the stereo.
         let mut out = [9.0; 12];
-        play(&queue, &clock, &mut out, 4, 1000, 1.0);
+        let now = Instant::now();
+        play(&queue, &clock, &mut out, (4, 1000), now + Duration::from_millis(20), 1.0);
         assert_eq!(out, [0.1, 0.2, 0.0, 0.0, 0.3, 0.4, 0.0, 0.0, 0.5, 0.6, 0.0, 0.0]);
-        assert_eq!(clock.now_ns(), Some(2_000_000_000));
         assert_eq!(queue.lock().unwrap().frames, 0);
+        // The first sample is heard in 20 ms; once all are, the clock stands
+        // at the end of the last.
+        assert!(clock.now_ns().unwrap() < 1_000_000_000);
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(clock.now_ns(), Some(1_003_000_000));
         // Nothing left, or paused: silence, and the clock stands.
-        play(&queue, &clock, &mut out, 4, 1000, 1.0);
+        play(&queue, &clock, &mut out, (4, 1000), Instant::now(), 1.0);
         assert!(out.iter().all(|s| *s == 0.0));
-        assert_eq!(clock.now_ns(), Some(2_000_000_000));
+        assert_eq!(clock.now_ns(), Some(1_003_000_000));
     }
 
     #[test]
@@ -196,10 +214,10 @@ mod tests {
         let queue = Mutex::new(Queue::default());
         queue.lock().unwrap().chunks.push_back((0, vec![1.0, -1.0, 1.0, -1.0], 0));
         let mut out = [0.0; 2];
-        play(&queue, &clock, &mut out, 2, 1000, volume.gain());
+        play(&queue, &clock, &mut out, (2, 1000), Instant::now(), volume.gain());
         assert!((out[0] - 0.512).abs() < 1e-6 && (out[1] + 0.512).abs() < 1e-6, "{out:?}");
         volume.toggle_mute();
-        play(&queue, &clock, &mut out, 2, 1000, volume.gain());
+        play(&queue, &clock, &mut out, (2, 1000), Instant::now(), volume.gain());
         assert_eq!(out, [0.0, 0.0]);
         // A step unmutes, and the level stays within 0 and 100.
         (0..12).for_each(|_| volume.step(true));

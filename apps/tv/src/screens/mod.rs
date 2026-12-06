@@ -37,7 +37,7 @@ use mana_core::catalog::update::Updater;
 use mana_core::session::{Session, Stats};
 use play::Message;
 use search::Search;
-use signals_menu::SignalsMenu;
+use mana_core::session::signals;
 use setup::Setup;
 use text::Text;
 
@@ -100,7 +100,7 @@ pub struct App {
     quality_menu: Option<Menu>,
     /// The signals of the channel chosen last, when its source gives
     /// several: kept while it plays, so that Left opens them again.
-    signals: Option<SignalsMenu>,
+    signals: Option<signals::Menu>,
     signals_open: bool,
     /// Over the video, toggled with Up or Down and closed at first: a static
     /// panel left on screen can mark an OLED panel.
@@ -166,7 +166,7 @@ impl App {
     /// Whether a viewing waits for its first frame, the loader turning, or
     /// the signals of a channel are on their way.
     pub fn waiting_for_video(&self) -> bool {
-        self.session.stats().is_some_and(|stats| stats.waiting()) || self.signals.as_ref().is_some_and(SignalsMenu::asking)
+        self.session.stats().is_some_and(|stats| stats.waiting()) || self.signals.as_ref().is_some_and(signals::Menu::asking)
     }
 
     pub fn clips(&self) -> &[PathBuf] {
@@ -270,7 +270,7 @@ impl App {
         if self.signals_open
             && let Some(menu) = &self.signals
         {
-            menu.draw(r, t, s, &mut self.hits, language);
+            signals_menu::draw(menu, r, t, s, &mut self.hits, language);
         }
         r.finish();
     }

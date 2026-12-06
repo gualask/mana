@@ -1,22 +1,14 @@
 //! The levels the list goes through, as on the TV: the channels, a
-//! folder's events, an event's signals, and what a search found; each a
-//! list of rows. A level opened from a row keeps its channel, whose name
+//! folder's events and what a search found; each a list of rows. A level opened from a row keeps its channel, whose name
 //! each frame reads in its language.
 
 use mana_core::catalog::logos::room_for_logos;
 use mana_core::catalog::{Channel, Folder, Play};
 use mana_core::clock;
 use mana_core::language::Language;
-use mana_core::source::Selection;
-use mana_core::source::run::Candidate;
 use mana_core::text;
 
-/// What OK does on a row.
-pub enum Action {
-    Channel(Channel),
-    Signal(Selection),
-}
-
+/// A channel's row.
 pub struct Row {
     pub key: String,
     pub title: String,
@@ -25,25 +17,13 @@ pub struct Row {
     /// Whether the event has started: its time shows as a live stream's.
     pub started: bool,
     pub detail: String,
-    pub action: Action,
-}
-
-impl Row {
-    /// The channel of the row, unless it is a signal.
-    pub fn channel(&self) -> Option<&Channel> {
-        match &self.action {
-            Action::Channel(channel) => Some(channel),
-            Action::Signal(_) => None,
-        }
-    }
+    pub channel: Channel,
 }
 
 pub enum Kind {
     List,
     /// The events of a folder of the list: its channel.
-    Folder(Channel),
-    /// The signals of an event: its channel.
-    Signals(Channel),
+    Folder(Box<Channel>),
     /// What the search found (search.rs).
     Search,
 }
@@ -55,9 +35,9 @@ pub struct Level {
 }
 
 impl Level {
-    /// The channels of its rows: none over signals.
+    /// The channels of its rows.
     pub fn channels(&self) -> impl Iterator<Item = &Channel> {
-        self.rows.iter().filter_map(Row::channel)
+        self.rows.iter().map(|row| &row.channel)
     }
 
     /// Whether its rows leave room for a logo (`room_for_logos`).
@@ -68,19 +48,21 @@ impl Level {
     /// The folder whose events it shows, if it is one.
     pub fn folder(&self) -> Option<&Folder> {
         match &self.kind {
-            Kind::Folder(Channel { play: Ok(Play::Folder(folder)), .. }) => Some(folder),
+            Kind::Folder(channel) => match &channel.play {
+                Ok(Play::Folder(folder)) => Some(folder),
+                _ => None,
+            },
             _ => None,
         }
     }
 
-    /// The key prefix of its rows: the list's, else the folder's name; none
-    /// over signals, whose labels are the source's.
+    /// The key prefix of its rows: the list's, the search's, else the
+    /// folder's name.
     fn prefix(&self) -> Option<&str> {
         match &self.kind {
             Kind::List => Some(LIST),
             Kind::Folder(_) => self.folder().map(|folder| folder.name.as_str()),
             Kind::Search => Some(SEARCH),
-            Kind::Signals(_) => None,
         }
     }
 
@@ -102,7 +84,7 @@ pub(super) const SEARCH: &str = "q";
 /// always a level on top.
 pub struct Levels {
     list: Level,
-    /// A folder, the search, an event's signals, opened over the list.
+    /// A folder or the search, opened over the list.
     opened: Vec<Level>,
 }
 
@@ -165,17 +147,10 @@ pub(super) fn rows(channels: &[Channel], prefix: &str, language: Language) -> Ve
             time: channel.starts_at.map(|at| clock::time(at, now)),
             started: channel.started(now),
             detail,
-            action: Action::Channel(channel.clone()),
+            channel: channel.clone(),
         }
     };
     channels.iter().enumerate().map(row).collect()
-}
-
-pub(super) fn signal_row(i: usize, candidate: Candidate, selection: &Selection) -> Row {
-    let title = candidate.label(i);
-    let detail = candidate.fields.get("type").cloned().unwrap_or_default();
-    let chosen = Selection { candidate: Some(candidate), ..selection.clone() };
-    Row { key: format!("s-{i}"), title, time: None, started: false, detail, action: Action::Signal(chosen) }
 }
 
 #[cfg(test)]
@@ -192,9 +167,9 @@ mod tests {
     #[test]
     fn closing_goes_back_a_level_and_never_past_the_list() {
         let mut levels = Levels::new(Vec::new());
-        levels.open(Level { kind: Kind::Folder(channel("F")), rows: Vec::new(), focus: 0 });
-        levels.open(Level { kind: Kind::Signals(channel("E")), rows: Vec::new(), focus: 0 });
-        assert!(levels.depth() == 3 && matches!(levels.top().kind, Kind::Signals(_)));
+        levels.open(Level { kind: Kind::Folder(Box::new(channel("F"))), rows: Vec::new(), focus: 0 });
+        levels.open(Level { kind: Kind::Search, rows: Vec::new(), focus: 0 });
+        assert!(levels.depth() == 3 && matches!(levels.top().kind, Kind::Search));
         levels.close();
         assert!(matches!(levels.top().kind, Kind::Folder(_)));
         levels.close();

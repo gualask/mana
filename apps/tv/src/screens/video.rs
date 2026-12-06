@@ -38,11 +38,8 @@ impl App {
         match action {
             Action::Up => menu.step(-1),
             Action::Down => menu.step(1),
-            Action::Select if !menu.candidates().is_empty() => {
-                let focused = menu.focused();
-                self.play_signal(focused);
-            }
-            Action::Select | Action::Back | Action::Left | Action::Right => self.signals_open = false,
+            Action::Select => self.play_signal(),
+            Action::Back | Action::Left | Action::Right => self.signals_open = false,
         }
     }
 

@@ -1,11 +1,13 @@
 //! The desktop's decoder on the `playback::Backend` port: FFmpeg decodes in
-//! software, the pictures go to Rune's surface at the clock's time, the
-//! audio to the system's output, whose samples move the clock
-//! (docs/architecture.md, desktop client).
+//! software, the pictures go to Rune's surface at the clock's time, ahead
+//! by the time they take to reach the screen, the audio to the system's
+//! output, whose samples move the clock (docs/architecture.md, desktop
+//! client).
 
 mod audio;
 mod clock;
 mod pictures;
+mod screen;
 mod video;
 
 use std::sync::Arc;
@@ -19,15 +21,18 @@ use clock::Clock;
 use video::Video;
 
 pub use audio::Volume;
+pub use screen::Screen;
 
-/// A new backend showing on `surface` for each decoder the feeder loads,
-/// its audio at `volume`.
-pub fn open(surface: NativeSurface, volume: Volume) -> OpenBackend {
-    Arc::new(move || Ok(Box::new(Desktop::new(surface.clone(), volume.clone())) as Box<dyn Backend>))
+/// A new backend showing on `surface`, which reaches the screen with the
+/// delay `screen` measures, for each decoder the feeder loads, its audio at
+/// `volume`.
+pub fn open(surface: NativeSurface, screen: Screen, volume: Volume) -> OpenBackend {
+    Arc::new(move || Ok(Box::new(Desktop::new(surface.clone(), screen.clone(), volume.clone())) as Box<dyn Backend>))
 }
 
 struct Desktop {
     surface: NativeSurface,
+    screen: Screen,
     volume: Volume,
     clock: Arc<Clock>,
     video: Option<Video>,
@@ -35,8 +40,8 @@ struct Desktop {
 }
 
 impl Desktop {
-    fn new(surface: NativeSurface, volume: Volume) -> Self {
-        Self { surface, volume, clock: Arc::new(Clock::default()), video: None, audio: None }
+    fn new(surface: NativeSurface, screen: Screen, volume: Volume) -> Self {
+        Self { surface, screen, volume, clock: Arc::new(Clock::default()), video: None, audio: None }
     }
 }
 
@@ -52,7 +57,8 @@ impl Backend for Desktop {
             }
             None => None,
         };
-        self.video = Some(Video::start(formats.video, self.surface.clone(), self.clock.clone()).map_err(BackendError::Open)?);
+        let (surface, screen) = (self.surface.clone(), self.screen.clone());
+        self.video = Some(Video::start(formats.video, surface, screen, self.clock.clone()).map_err(BackendError::Open)?);
         Ok(())
     }
 
@@ -70,7 +76,7 @@ impl Backend for Desktop {
     }
 
     fn presented_ns(&self) -> Option<i64> {
-        self.clock.now_ns()
+        self.video.as_ref().and_then(Video::presented_ns)
     }
 
     fn buffer_low(&self) -> u64 {
@@ -128,7 +134,7 @@ mod tests {
     #[test]
     fn a_file_plays_through_the_session_at_the_pace_of_its_timestamps() {
         let path = clip(3);
-        let mut session = Session::new(open(NativeSurface::new(), Volume::default()));
+        let mut session = Session::new(open(NativeSurface::new(), Screen::new(NativeSurface::new()), Volume::default()));
         session.play("clip".into(), Program::Path(path.clone()), Settings::default()).unwrap();
         let presented = |session: &Session| session.stats().and_then(|s| s.playback.presented_ms);
         std::thread::sleep(Duration::from_millis(700));
@@ -146,7 +152,7 @@ mod tests {
     #[test]
     fn a_file_ends_once_its_last_pictures_are_shown_not_at_the_drain_timeout() {
         let path = clip(1);
-        let mut session = Session::new(open(NativeSurface::new(), Volume::default()));
+        let mut session = Session::new(open(NativeSurface::new(), Screen::new(NativeSurface::new()), Volume::default()));
         let settings = Settings { loop_playback: false, ..Settings::default() };
         let started = Instant::now();
         session.play("clip".into(), Program::Path(path.clone()), settings).unwrap();
@@ -154,11 +160,11 @@ mod tests {
         while !ended(&session) && started.elapsed() < Duration::from_secs(8) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        // One second of pictures and the opening: shown whole, not cut before
-        // its first picture, and not waiting 5 s for pictures the decoder
-        // holds back.
+        // One second of pictures and the opening: shown whole, its last
+        // pictures 0.96 s after its first, not cut before them, and not
+        // waiting 5 s for pictures the decoder holds back.
         let took = started.elapsed();
-        assert!((Duration::from_millis(900)..Duration::from_secs(3)).contains(&took), "ended after {took:?}");
+        assert!((Duration::from_millis(960)..Duration::from_secs(3)).contains(&took), "ended after {took:?}");
         assert_eq!(session.stats().unwrap().state, State::Stopped);
         let _ = std::fs::remove_file(path);
     }
