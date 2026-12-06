@@ -87,7 +87,7 @@ fn it_keeps_the_variant_followed_without_measures() {
     let mut live = Live::new();
     assert_eq!(live.followed(), "/1080.m3u8");
     assert_eq!(live.choose(), None);
-    assert_eq!(live.stats.lock().unwrap().heights, [360, 720, 1080]);
+    assert_eq!(live.stats.lock().unwrap().heights, [1080, 720, 360]);
 }
 
 #[test]

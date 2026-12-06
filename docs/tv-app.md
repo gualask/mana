@@ -292,7 +292,9 @@ core says them and decides when they show, for the desktop too
 [info.rs](../apps/tv/src/screens/info.rs)). On a live stream with several
 variants the right arrow opens the quality menu: "Auto" or one of the
 heights offered, applied from the next segment and kept when changing
-channel ([quality_menu.rs](../apps/tv/src/screens/quality_menu.rs)).
+channel, as the core keeps the menu for the desktop too
+([session/quality.rs](../crates/core/src/session/quality.rs), drawn in
+[quality_menu.rs](../apps/tv/src/screens/quality_menu.rs)).
 
 ## Verification on the B1
 

@@ -205,10 +205,10 @@ fn heaviest_fitting(variants: &[Variant], fits: impl Fn(&Variant) -> bool) -> us
     variants.iter().rposition(fits).unwrap_or(0)
 }
 
-/// The heights of `variants`, lowest first, each once.
+/// The heights of `variants`, highest first, each once.
 fn heights(variants: &[Variant]) -> Vec<u32> {
     let mut heights: Vec<u32> = variants.iter().filter_map(Variant::height).collect();
-    heights.sort_unstable();
+    heights.sort_unstable_by(|a, b| b.cmp(a));
     heights.dedup();
     heights
 }

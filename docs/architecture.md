@@ -171,7 +171,7 @@ Cargo.toml                  # workspace
 crates/core/                # mana-core: no platform dependency; of the screens, only their texts and shared look
   build.rs                  # shim and FFmpeg: bundled for the TV, MANA_FFMPEG or Homebrew on the desktop
   src/
-    session/                # viewing, its guard against 30 s without pictures (guard.rs), reopening (reopen.rs, its policy and budget in reopen/policy.rs), viewing state and merged statistics (stats.rs), what the information panel says and when it shows (info.rs)
+    session/                # viewing, its guard against 30 s without pictures (guard.rs), reopening (reopen.rs, its policy and budget in reopen/policy.rs), viewing state and merged statistics (stats.rs), what the information panel says and when it shows (info.rs), the quality menu's options and focus (quality.rs)
     live/                   # playable.rs (a stream to play), hls/ (playlist, openings, downloader, variant choice, progress, stream to the demuxer, segments, AES-128 decryption, packed audio, continuous TS stream, MPEG-TS packets)
     playback/               # ports, demux, reader (demux thread), feeder/ (one opening, feeding, presentation), timeline, silence, ffmpeg/ (wrapper, and the C shim: shim.c with probe.c and mp4.c, transcoder.c for MPEG audio to AAC), fake.rs for the tests
     source/                 # source files: contract (mod.rs), reading (reading.rs), templates (template.rs), errors (error.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs, recipe calls in validate/calls.rs), engine (run/: flows and limits, failures, values and templates, operations, with list.map, the formats they read and AES in ops/)
@@ -190,7 +190,7 @@ apps/
       platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
-  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note, the settings and the search in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the information panel and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
+  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note, the settings and the search in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the information panel, the quality menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
 ```
 
 `session` exists because two clients, the TV and the automated trials, and

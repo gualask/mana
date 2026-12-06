@@ -16,6 +16,7 @@ use mana_core::catalog::update::{Outcome, Updater};
 use mana_core::language::{Choice, Language};
 use mana_core::look;
 use mana_core::session::info::{Info, Panel};
+use mana_core::session::quality::Menu;
 use mana_core::session::{Candidates, Program, Session, chosen_at_once};
 use mana_core::source::Selection;
 use rune::{NativeSurface, Pixels, Tx};
@@ -82,6 +83,8 @@ pub struct App {
     pub session: Session,
     /// When the information panel shows over the video.
     pub info: Panel,
+    /// Open over the video with right, while the live stream offers a choice.
+    pub quality_menu: Option<Menu>,
     pub volume: Volume,
     /// When the volume last changed.
     volume_changed: Option<Instant>,
@@ -123,6 +126,7 @@ impl App {
             logos: Logos::new(data),
             asking: None,
             info: Panel::default(),
+            quality_menu: None,
             note: Note::None,
             awake: None,
         }
@@ -147,6 +151,7 @@ impl App {
         if let Some(stats) = self.session.stats() {
             self.info.follow(&stats);
         }
+        self.drop_fallen_quality_menu();
         if self.rows_shown() {
             let top = self.levels.top();
             self.logos.want(&top.rows, top.focus);
@@ -267,6 +272,12 @@ impl App {
         Some(Info::of(&stats, self.info.watched(), self.language))
     }
 
+    /// Closes the quality menu once it no longer stands over the viewing,
+    /// as after a pause or a stop.
+    fn drop_fallen_quality_menu(&mut self) {
+        let stats = self.session.stats();
+        self.quality_menu.take_if(|menu| !menu.stands(stats.as_ref()));
+    }
 }
 
 /// The background the screens without a video share, in pixels.

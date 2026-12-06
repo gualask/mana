@@ -12,6 +12,7 @@
 mod candidates;
 mod guard;
 pub mod info;
+pub mod quality;
 mod reopen;
 mod stats;
 

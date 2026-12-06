@@ -36,7 +36,7 @@ The app opens on a home screen, as the TV does, and its keys are the
 remote's: the arrows move by a row, Page Up and Page Down by a page, right
 goes to «Search» and «Settings»; Enter chooses, and over a video opens the
 list, where left and right move by a page, while up and down show and hide
-the information panel, as on the TV
+the information panel and right opens the quality menu, as on the TV
 ([playback](tv-app.md#how-playback-works)); Esc goes back a level, closes
 the settings, hides the list, then stops the video. «Search» finds what
 the TV's finds as the text typed in its field grows, its results a level

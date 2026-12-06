@@ -2,9 +2,10 @@
 //! the background the TV's screens share, and the settings (setup.rs) or
 //! the search (search.rs) over it while open; else the video over the
 //! whole of it, the list on the left while open, the information at the
-//! bottom while it shows (info.rs) and a note at the top while there is
-//! one. The volume's bar shows at the bottom
-//! of both a moment after the volume changes (volume.rs).
+//! bottom while it shows (info.rs), the quality menu at the top right
+//! while open (quality.rs) and a note at the top while there is one. The
+//! volume's bar shows at the bottom of both a moment after the volume
+//! changes (volume.rs).
 
 use mana_core::catalog::logos::{BOX, Placeholder};
 use mana_core::look;
@@ -15,6 +16,7 @@ use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, oklch, ro
 use crate::app::{App, Focus, Kind, Note, Row};
 
 mod info;
+mod quality;
 mod search;
 mod setup;
 mod volume;
@@ -84,7 +86,7 @@ fn button(app: &App, focus: Focus, label: String) -> El {
 }
 
 /// What plays, with the list over it while open, the information panel
-/// while it shows and the note.
+/// while it shows, the quality menu while open and the note.
 fn watching(app: &App) -> El {
     let video = el().key("video").w_full().h_full().native_surface(&app.surface, SurfaceFit::Fit);
     let mut root = el().w_full().h_full().fill(Color::BLACK).child(video);
@@ -93,6 +95,12 @@ fn watching(app: &App) -> El {
     }
     if let Some(shown) = app.info() {
         root = root.child(info::info(app, &shown));
+    }
+    // Shown while it stands: a pause may come before it closes.
+    if let Some(stats) = app.session.stats()
+        && let Some(menu) = app.quality_menu.as_ref().filter(|menu| menu.stands(Some(&stats)))
+    {
+        root = root.child(quality::quality(app, menu, &stats));
     }
     if let Some(note) = note(app) {
         root = root.child(note);

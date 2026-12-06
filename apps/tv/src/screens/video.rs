@@ -4,11 +4,11 @@
 use mana_core::catalog::Play;
 use mana_core::language::Language;
 use mana_core::log::log;
+use mana_core::session::quality::Menu;
 
 use super::gfx::Renderer;
-use super::quality_menu::QualityMenu;
 use super::text::Text;
-use super::{App, channel_list, info, loader};
+use super::{App, channel_list, info, loader, quality_menu};
 use crate::platform::keys::Action;
 
 impl App {
@@ -47,13 +47,12 @@ impl App {
     }
 
     pub(super) fn handle_quality_menu(&mut self, action: Action) {
-        let Some(menu) = &mut self.quality_menu else { return };
-        let heights = self.session.stats().map(|s| s.live.heights).unwrap_or_default();
+        let (Some(menu), Some(stats)) = (&mut self.quality_menu, self.session.stats()) else { return };
         match action {
-            Action::Up => menu.step(&heights, -1),
-            Action::Down => menu.step(&heights, 1),
+            Action::Up => menu.step(&stats, -1),
+            Action::Down => menu.step(&stats, 1),
             Action::Select => {
-                self.session.set_quality(menu.focused(&heights));
+                self.session.set_quality(menu.focused(&stats));
                 self.quality_menu = None;
             }
             Action::Back | Action::Left | Action::Right => self.quality_menu = None,
@@ -78,27 +77,30 @@ impl App {
     }
 
     /// Opens the quality menu on the quality in use, when the live stream
-    /// offers heights to choose from.
+    /// offers a choice.
     fn open_quality_menu(&mut self) {
-        let Some(stats) = self.session.stats() else { return };
-        if !stats.live.heights.is_empty() {
-            self.quality_menu = Some(QualityMenu::new(&stats.live.heights, stats.quality));
-        }
+        self.quality_menu = self.session.stats().as_ref().and_then(Menu::open);
+    }
+
+    /// Closes the quality menu once it no longer stands over the viewing,
+    /// as after a pause or a stop.
+    pub(super) fn drop_fallen_quality_menu(&mut self) {
+        let stats = self.session.stats();
+        self.quality_menu.take_if(|menu| !menu.stands(stats.as_ref()));
     }
 
     /// The loader until the first frame, the panel, when shown, and the
     /// quality menu, when open.
     pub(super) fn draw_over_video(&mut self, r: &mut Renderer, t: &mut Text, s: f32, surface: (i32, i32), language: Language) {
+        self.drop_fallen_quality_menu();
         let Some(stats) = self.session.stats() else { return };
         self.info.follow(&stats);
         if stats.waiting() {
             loader::draw(r, s, surface, self.info.watched());
         }
         info::draw(&self.info, r, t, s, &stats, language);
-        if let Some(menu) = &self.quality_menu
-            && !stats.live.heights.is_empty()
-        {
-            menu.draw(r, t, s, &stats, &mut self.hits, language);
+        if let Some(menu) = &self.quality_menu {
+            quality_menu::draw(menu, r, t, s, &stats, &mut self.hits, language);
         }
     }
 }

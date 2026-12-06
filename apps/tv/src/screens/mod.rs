@@ -27,6 +27,7 @@ use channel_list::ChannelList;
 use folders::OpenFolder;
 use hits::Hits;
 use mana_core::session::info::Panel;
+use mana_core::session::quality::Menu;
 use gfx::{Color, IMAGE_SLOTS, Renderer};
 use language::Languages;
 pub use loader::REDRAW as LOADER_REDRAW;
@@ -34,7 +35,6 @@ use logos::Logos;
 use mana_core::catalog::folder::Folders;
 use mana_core::catalog::update::Updater;
 use mana_core::session::{Session, Stats};
-use quality_menu::QualityMenu;
 use play::Message;
 use search::Search;
 use signals_menu::SignalsMenu;
@@ -96,8 +96,8 @@ pub struct App {
     setup: Option<Setup>,
     channels_open: bool,
     logos: Logos,
-    /// Open over the video with Right, while the live stream offers heights.
-    quality_menu: Option<QualityMenu>,
+    /// Open over the video with Right, while it stands over the viewing.
+    quality_menu: Option<Menu>,
     /// The signals of the channel chosen last, when its source gives
     /// several: kept while it plays, so that Left opens them again.
     signals: Option<SignalsMenu>,
@@ -217,12 +217,12 @@ impl App {
     pub fn handle(&mut self, action: Action) -> Outcome {
         // The screen may change: its rows are known again once drawn.
         self.hits.clear();
+        self.drop_fallen_quality_menu();
         if self.signals_open {
             self.handle_signals(action);
             return Outcome::Continue;
         }
         if !self.session.is_playing() {
-            self.quality_menu = None;
             if self.setup.is_some() {
                 self.handle_setup(action);
                 return Outcome::Continue;

@@ -146,13 +146,12 @@ fn formats(formats: Option<&Formats>, language: Language) -> Vec<Field> {
 /// The quality asked for and, in grey, the heights offered, when the
 /// stream offers more than one.
 fn quality(stats: &Stats, language: Language) -> Option<Field> {
-    let heights = &stats.live.heights;
-    if heights.len() < 2 {
+    if !super::quality::offered(stats) {
         return None;
     }
-    let offered: Vec<String> = heights.iter().rev().map(|&h| Quality::Lines(h).label()).collect();
+    let heights: Vec<String> = stats.live.heights.iter().map(|&h| Quality::Lines(h).label()).collect();
     let label = text!(language, "info-quality");
-    Some(Field { label: Cow::Owned(label), value: stats.quality.label(), aside: Some(offered.join(" ")) })
+    Some(Field { label: Cow::Owned(label), value: stats.quality.label(), aside: Some(heights.join(" ")) })
 }
 
 /// `elapsed` as minutes and seconds, with the hours past the first.
@@ -183,7 +182,7 @@ mod tests {
         assert_eq!(formats(Some(&silent), Language::English)[1].value, "none");
         stats.live.heights = vec![1080];
         assert_eq!(quality(&stats, it), None);
-        stats.live.heights = vec![360, 720, 1080];
+        stats.live.heights = vec![1080, 720, 360];
         stats.quality = Quality::Auto;
         let field = quality(&stats, it).unwrap();
         assert_eq!((field.label.as_ref(), field.value.as_str(), field.aside.as_deref()), ("QUALITÀ", "Auto", Some("1080p 720p 360p")));

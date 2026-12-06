@@ -6,15 +6,19 @@
 //! keys on (search.rs), and on «Settings» the settings (setup.rs, which
 //! takes the keys while they are open). Over a video Enter opens the list,
 //! where left and right move by a page, and up and down show and hide the
-//! information while it is closed; Esc goes back a level, then hides the
-//! list, then stops the video. Page Up and Page Down move by a page
+//! information while it is closed, and right opens the quality menu, where
+//! up and down move and Enter plays the quality chosen; Esc goes back a
+//! level, then hides the list, then stops the video. Page Up and Page Down move by a page
 //! wherever the rows show. Text typed goes to the text field on screen,
 //! which takes the focus back; without one, Space pauses and resumes what
 //! plays, + and − change the volume, M mutes it.
 
 use mana_core::catalog::{Channel, Folder, Play};
+use mana_core::language::Language;
 use mana_core::playback::Settings;
+use mana_core::session::quality::Menu;
 use mana_core::session::{Candidates, Program};
+use mana_core::source::Selection;
 use rune::{Key, KeyEvent, TextEdit};
 
 use super::levels::rows;
@@ -28,9 +32,11 @@ const PAGE: isize = 10;
 impl App {
     /// Does what the key of `event` does; whether it did anything.
     pub fn on_key(&mut self, event: &KeyEvent) -> bool {
+        self.drop_fallen_quality_menu();
         match &event.key {
             Key::Text(text) => self.on_text(text),
             key if self.setup.open => self.on_setup(key),
+            key if self.quality_menu.is_some() => self.on_quality(key),
             Key::Escape => self.go_back(),
             key if self.searching() => self.in_rows(key),
             key if self.home() => self.on_home(key),
@@ -42,6 +48,7 @@ impl App {
                 self.info.toggle();
                 true
             }
+            Key::Right if !self.list_open => self.open_quality(),
             Key::Left if self.list_open => self.step(-PAGE),
             Key::Right if self.list_open => self.step(PAGE),
             key if self.list_open => self.in_rows(key),
@@ -85,6 +92,30 @@ impl App {
             }
             _ => false,
         }
+    }
+
+    /// Opens the quality menu on the quality in use, when the live stream
+    /// offers a choice; whether it did.
+    fn open_quality(&mut self) -> bool {
+        self.quality_menu = self.session.stats().as_ref().and_then(Menu::open);
+        self.quality_menu.is_some()
+    }
+
+    /// A key in the quality menu: up and down move, Enter plays the
+    /// quality focused, Esc, left and right close it, as on the TV.
+    fn on_quality(&mut self, key: &Key) -> bool {
+        let (Some(menu), Some(stats)) = (&mut self.quality_menu, self.session.stats()) else { return false };
+        match key {
+            Key::Up => menu.step(&stats, -1),
+            Key::Down => menu.step(&stats, 1),
+            Key::Enter => {
+                self.session.set_quality(menu.focused(&stats));
+                self.quality_menu = None;
+            }
+            Key::Escape | Key::Left | Key::Right => self.quality_menu = None,
+            _ => return false,
+        }
+        true
     }
 
     /// Shows the list over the video where it was left.
@@ -170,26 +201,26 @@ impl App {
         let Some(row) = level.rows.get(level.focus) else { return };
         let name = row.title.clone();
         match &row.action {
-            // A signal plays under the name of its event, as on the TV.
             Action::Signal(selection) => {
-                let event = match &level.kind {
-                    Kind::Signals(event) => event.title(self.language).into_owned(),
-                    _ => name,
-                };
+                let event = signal_name(&level.kind, name, self.language);
                 self.play(event, Program::Source(selection.clone()));
             }
             Action::Channel(channel) => match channel.play.clone() {
                 Err(error) => self.note = Note::Unplayable { channel: Box::new(channel.clone()), error },
                 Ok(Play::Folder(folder)) => self.open_folder(channel.clone(), &folder),
                 Ok(Play::Stream(playable)) => self.play(name, Program::Live(playable)),
-                Ok(Play::Source(selection)) if selection.source.sources.is_some() => {
-                    let asking = Candidates::ask(&selection);
-                    self.asking = Some((channel.clone(), selection, asking));
-                    self.note = Note::SignalsAsking;
-                }
+                Ok(Play::Source(selection)) if selection.source.sources.is_some() => self.ask_signals(channel.clone(), selection),
                 Ok(Play::Source(selection)) => self.play(name, Program::Source(selection)),
             },
         }
+    }
+
+    /// Asks the source of `channel` for the signals of `selection`: they
+    /// show as they come.
+    fn ask_signals(&mut self, channel: Channel, selection: Selection) {
+        let asking = Candidates::ask(&selection);
+        self.asking = Some((channel, selection, asking));
+        self.note = Note::SignalsAsking;
     }
 
     /// Opens the `folder` of `channel`, with the events of its copy.
@@ -217,6 +248,15 @@ impl App {
             }
             Err(failure) => self.note = Note::NotStarted(failure),
         }
+    }
+}
+
+/// The name a signal plays under, the row's `name` among the signals of
+/// an event: the event's, as on the TV.
+fn signal_name(kind: &Kind, name: String, language: Language) -> String {
+    match kind {
+        Kind::Signals(event) => event.title(language).into_owned(),
+        _ => name,
     }
 }
 

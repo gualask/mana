@@ -170,7 +170,8 @@ display_in_english!(Interruption, Cause, Stall);
 /// What a live stream shows the screens.
 #[derive(Clone, Default, Debug)]
 pub struct Stats {
-    /// The heights of its variants, lowest first, for choosing a quality.
+    /// The heights of its variants, highest first, as the screens offer
+    /// them.
     pub heights: Vec<u32>,
 }
 
