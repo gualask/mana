@@ -19,7 +19,7 @@ pub(super) fn search(app: &App) -> El {
         .color(t.text)
         .on_edit(|app: &mut App| -> &mut TextEdit { &mut app.search.query })
         .on_input_change(|app: &mut App, _: &mut Tx| app.find())
-        .on_input_key(|app: &mut App, event: &KeyEvent, _: &mut Tx| app.on_search_key(event));
+        .on_input_key(|app: &mut App, event: &KeyEvent, tx: &mut Tx| app.on_search_key(event, tx));
     let page = col()
         .gap(16.0)
         .child(text(text!(app.language, "search-title")).font(TITLE).color(t.text))

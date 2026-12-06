@@ -39,7 +39,9 @@ list, where left and right move by a page, while up and down show and hide
 the information panel, right opens the quality menu and left the signals
 menu again, as on the TV ([playback](tv-app.md#how-playback-works),
 [signals](channel-list.md#playing-a-channel-with-a-source)); Esc goes back
-a level, closes a menu or the settings, hides the list, then stops the video. «Search» finds what
+a level, closes a menu or the settings, hides the list, then stops the video;
+with the window full screen, which F enters and leaves, it leaves full
+screen instead of stopping the video. «Search» finds what
 the TV's finds as the text typed in its field grows, its results a level
 of rows over those open: Enter plays one, the search stays under what it
 played, and Esc closes it.

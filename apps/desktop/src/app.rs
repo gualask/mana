@@ -7,6 +7,7 @@
 //! plays, through the core's viewing session; and what the status says
 //! (note.rs).
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -98,6 +99,10 @@ pub struct App {
     pub note: Note,
     /// The display kept awake while a video plays.
     awake: Option<Awake>,
+    /// Whether the window is full screen, as the view last saw it: Rune
+    /// tells it to the view, which runs again when it changes, and not to
+    /// the keys.
+    pub full_screen: Cell<bool>,
 }
 
 impl App {
@@ -139,6 +144,7 @@ impl App {
             quality_menu: None,
             note: Note::None,
             awake: None,
+            full_screen: Cell::new(false),
         }
     }
 

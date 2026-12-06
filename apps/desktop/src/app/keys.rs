@@ -9,16 +9,19 @@
 //! information while it is closed, right opens the quality menu and left
 //! the signals' menu again; in a menu up and down move, Enter plays what
 //! is focused, and Esc, left and right close it, as on the TV. Esc goes
-//! back a level, then hides the list, then stops the video. Page Up and Page Down move by a page
+//! back a level, then hides the list, then stops the video; full screen,
+//! it leaves full screen in place of stopping the video or of doing
+//! nothing. Page Up and Page Down move by a page
 //! wherever the rows show. Text typed goes to the text field on screen,
 //! which takes the focus back; without one, Space pauses and resumes what
-//! plays, + and − change the volume, M mutes it.
+//! plays, + and − change the volume, M mutes it, F enters and leaves full
+//! screen.
 
 use mana_core::catalog::{Channel, Folder, Play};
 use mana_core::playback::Settings;
 use mana_core::session::Program;
 use mana_core::session::quality::Menu;
-use rune::{Key, KeyEvent, TextEdit};
+use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use super::levels::rows;
 use super::setup;
@@ -30,14 +33,14 @@ const PAGE: isize = 10;
 
 impl App {
     /// Does what the key of `event` does; whether it did anything.
-    pub fn on_key(&mut self, event: &KeyEvent) -> bool {
+    pub fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         self.drop_fallen_quality_menu();
         match &event.key {
-            Key::Text(text) => self.on_text(text),
+            Key::Text(text) => self.on_text(text, tx),
             key if self.setup.open => self.on_setup(key),
             key if self.quality_menu.is_some() => self.on_quality(key),
             key if self.signals_open => self.on_signals(key),
-            Key::Escape => self.go_back(),
+            Key::Escape => self.go_back(tx),
             key if self.searching() => self.in_rows(key),
             key if self.home() => self.on_home(key),
             Key::Enter if !self.list_open => {
@@ -129,9 +132,11 @@ impl App {
     }
 
     /// Esc: goes back a level, else hides the list, else stops the video;
-    /// whether it did any.
-    fn go_back(&mut self) -> bool {
+    /// full screen, leaves full screen in place of stopping or of doing
+    /// nothing, as video players do; whether it did any.
+    fn go_back(&mut self, tx: &mut Tx) -> bool {
         match escape(self.home(), self.list_open, self.levels.depth()) {
+            Escape::Stop | Escape::Nothing if self.full_screen.get() => tx.set_full_screen(false),
             Escape::Up => {
                 // Closing the search gives the focus back to «Search», as on the TV.
                 let search = matches!(self.levels.top().kind, Kind::Search);
@@ -152,8 +157,8 @@ impl App {
 
     /// Text typed outside a field: into the text field on screen, which
     /// takes the focus back, the search finding again; else a command.
-    fn on_text(&mut self, text: &str) -> bool {
-        let Some(field) = self.field_shown() else { return self.typed(text) };
+    fn on_text(&mut self, text: &str, tx: &mut Tx) -> bool {
+        let Some(field) = self.field_shown() else { return self.typed(text, tx) };
         field.focused = true;
         field.insert(text);
         self.find();
@@ -173,8 +178,9 @@ impl App {
     }
 
     /// A key that types `text`: Space, +, − and M; whether it was one.
-    fn typed(&mut self, text: &str) -> bool {
+    fn typed(&mut self, text: &str, tx: &mut Tx) -> bool {
         match text {
+            "f" | "F" => tx.toggle_full_screen(),
             " " if !self.home() => self.pause_or_resume(),
             "+" | "=" => self.change_volume(|volume| volume.step(true)),
             "-" => self.change_volume(|volume| volume.step(false)),

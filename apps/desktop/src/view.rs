@@ -41,7 +41,8 @@ const HEADING: TextStyle = TextStyle::new(22.0, 700.0);
 const TITLE: TextStyle = TextStyle::new(44.0, 700.0);
 const INITIAL: TextStyle = TextStyle::new(18.0, 600.0);
 
-pub fn view(app: &App, _: &mut Cx<App>) -> El {
+pub fn view(app: &App, cx: &mut Cx<App>) -> El {
+    app.full_screen.set(cx.is_full_screen());
     let root = match () {
         _ if !app.home() => watching(app),
         _ if app.setup.open => setup::setup(app),

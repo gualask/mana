@@ -68,8 +68,8 @@ fn poll(app: &mut App, _clock: f64, tx: &mut Tx) -> bool {
     app.poll(tx)
 }
 
-fn on_key(app: &mut App, event: &KeyEvent, _: &mut Tx) -> bool {
-    app.on_key(event)
+fn on_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
+    app.on_key(event, tx)
 }
 
 /// Where the list, its copies, the language chosen and the device

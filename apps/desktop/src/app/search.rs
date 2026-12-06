@@ -8,7 +8,7 @@
 use mana_core::catalog::Channel;
 use mana_core::catalog::search::{Index, has_words};
 use mana_core::text;
-use rune::{Key, KeyEvent, TextEdit};
+use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use super::levels::{self, rows};
 use super::{App, Focus, Kind, Level};
@@ -66,8 +66,8 @@ impl App {
 
     /// A key of the field, before its editor: those that move among the
     /// results, play one or close the search do it, the others edit.
-    pub fn on_search_key(&mut self, event: &KeyEvent) -> bool {
-        matches!(event.key, Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Enter | Key::Escape) && self.on_key(event)
+    pub fn on_search_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        matches!(event.key, Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Enter | Key::Escape) && self.on_key(event, tx)
     }
 
     /// Above the results: how many were found, or what to type.
