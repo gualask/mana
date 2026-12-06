@@ -93,5 +93,5 @@ fn choice_row(app: &App, row: Row, label: String, busy: bool) -> El {
         .py(14.0)
         .radius(10.0)
         .fill(fill)
-        .child(text(label).font(NAME).color(if busy { t.text_secondary } else { t.text }).single_line())
+        .child(text(label).font(NAME).color(if busy { t.text_secondary } else { t.text }).truncate())
 }

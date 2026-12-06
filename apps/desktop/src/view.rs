@@ -6,6 +6,11 @@
 //! while open (quality.rs) and a note at the top while there is one. The
 //! volume's bar shows at the bottom of both a moment after the volume
 //! changes (volume.rs).
+//!
+//! Rune's boxes do not shrink by default: a text kept to one line is
+//! `truncate`d, which lets it shrink and cuts it with «…», and a text that
+//! wraps sits in a column, which gives it its width; `single_line` is for
+//! text fields only.
 
 use mana_core::catalog::logos::{BOX, Placeholder};
 use mana_core::look;
@@ -49,9 +54,10 @@ pub fn view(app: &App, _: &mut Cx<App>) -> El {
 fn home(app: &App) -> El {
     let t = tok::theme(true);
     let heading = col()
+        .shrink()
         .gap(4.0)
         .child(text("Mana").font(TITLE).color(t.text))
-        .child(text(title(app)).font(NAME).color(t.text_secondary).single_line());
+        .child(text(title(app)).font(NAME).color(t.text_secondary).truncate());
     let buttons = row()
         .gap(12.0)
         .child(button(app, Focus::Search, text!(app.language, "search")))
@@ -82,7 +88,7 @@ fn screen(app: &App, page: El) -> El {
 /// A button at the top of the home screen, filled as a row when focused.
 fn button(app: &App, focus: Focus, label: String) -> El {
     let fill = if app.focus == focus { focus_fill() } else { Color::WHITE.alpha(0.08) };
-    row().px(22.0).py(12.0).radius(10.0).fill(fill).child(text(label).font(NAME).color(tok::theme(true).text).single_line())
+    row().px(22.0).py(12.0).radius(10.0).fill(fill).child(text(label).font(NAME).color(tok::theme(true).text).truncate())
 }
 
 /// What plays, with the list over it while open, the information panel
@@ -124,9 +130,10 @@ fn rows(app: &App) -> El {
 
 fn list(app: &App) -> El {
     let t = tok::theme(true);
-    let heading = row().w_full().px(16.0).pb(12.0).child(text(title(app)).font(HEADING).color(t.text).single_line());
+    let heading = row().w_full().px(16.0).pb(12.0).child(text(title(app)).font(HEADING).color(t.text).truncate());
     let scroll = rows(app);
-    let hint = text(text!(app.language, "desktop-hint")).font(DETAIL).color(t.text_secondary).wrap();
+    // A column's child: its width is the panel's, so it wraps within it.
+    let hint = text(text!(app.language, "desktop-hint")).font(DETAIL).color(t.text_secondary).wrap().px(16.0);
     col()
         .key("panel")
         .absolute(0.0, 0.0)
@@ -140,7 +147,7 @@ fn list(app: &App) -> El {
         .fill(oklch(0.17, 0.02, 265.0).alpha(0.9))
         .child(heading)
         .child(scroll)
-        .child(el().px(16.0).child(hint))
+        .child(hint)
 }
 
 /// The level shown, by kind, with the focused row's place among its rows.
@@ -185,8 +192,9 @@ fn names(item: &Row, secondary: Color) -> El {
     if let Some(time) = &item.time {
         title = title.child(text(time.clone()).font(NAME).color(if item.started { started() } else { secondary }));
     }
-    title = title.child(text(item.title.clone()).font(NAME).color(t.text).single_line());
-    col().gap(2.0).child(title).child(text(item.detail.clone()).font(DETAIL).color(secondary).single_line())
+    title = title.child(text(item.title.clone()).font(NAME).color(t.text).truncate());
+    // Beside the logo, the names take what the row leaves, cut to it.
+    col().shrink().gap(2.0).child(title).child(text(item.detail.clone()).font(DETAIL).color(secondary).truncate())
 }
 
 /// Where what shows over the video starts from the left: past the list
@@ -239,6 +247,9 @@ fn note(app: &App) -> Option<El> {
     if matches!(app.note, Note::None) {
         return None;
     }
-    let panel = col().key("note").absolute(beside_list(app) + 24.0, 24.0).px(14.0).py(10.0).radius(10.0);
-    Some(panel.fill(Color::BLACK.alpha(0.6)).child(text(app.status()?).font(DETAIL).color(tok::theme(true).text)))
+    // As wide as its text, at most what the list leaves of the window,
+    // where it wraps.
+    let panel = col().key("note").shrink().px(14.0).py(10.0).radius(10.0).fill(Color::BLACK.alpha(0.6));
+    let panel = panel.child(text(app.status()?).font(DETAIL).color(tok::theme(true).text).wrap());
+    Some(row().pin(Some(beside_list(app) + 24.0), Some(24.0), Some(24.0), None).child(panel))
 }

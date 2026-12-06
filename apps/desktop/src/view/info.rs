@@ -17,6 +17,9 @@ pub(super) const ROOM: f32 = 116.0;
 const MARGIN: f32 = 20.0;
 /// A field's label, small before its value.
 const LABEL: TextStyle = TextStyle::new(12.0, 600.0);
+/// The most the state takes, as an error can be long: the channel keeps
+/// the rest.
+const STATE_WIDTH: f32 = 420.0;
 
 /// The channel and, right, its state and the time watched; below, the
 /// formats and, right, the quality, each as a small grey label before its
@@ -28,7 +31,7 @@ pub(super) fn info(app: &App, info: &Info) -> El {
 }
 
 /// The channel and, right, its state, red when it ended in an error, and
-/// the time watched.
+/// the time watched. The channel takes what the others leave, cut to it.
 fn top_line(info: &Info) -> El {
     let t = tok::theme(true);
     let state = if info.failed { rgb(look::RED) } else { t.text_secondary };
@@ -36,9 +39,8 @@ fn top_line(info: &Info) -> El {
         .w_full()
         .gap(24.0)
         .items_center()
-        .child(text(info.name.clone()).font(HEADING).color(t.text).single_line())
-        .child(el().grow(1.0))
-        .child(text(info.state.clone()).font(NAME).color(state).single_line())
+        .child(text(info.name.clone()).font(HEADING).color(t.text).truncate().grow(1.0))
+        .child(text(info.state.clone()).font(NAME).color(state).truncate().max_w(STATE_WIDTH))
         .child(text(info.watched.clone()).font(NAME).color(t.text))
 }
 

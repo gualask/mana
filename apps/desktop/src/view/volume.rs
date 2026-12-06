@@ -25,7 +25,7 @@ pub(super) fn volume(app: &App) -> El {
     let (level, muted) = (app.volume.level(), app.volume.muted());
     let color = if muted { t.text_secondary } else { t.text };
     let label = if muted { text!(app.language, "desktop-muted") } else { level.to_string() };
-    let label = row().min_w(LEVEL_WIDTH).justify_end().child(text(label).font(NAME).color(color).single_line());
+    let label = row().min_w(LEVEL_WIDTH).justify_end().child(text(label).font(NAME).color(color).truncate());
     let panel = row()
         .key("volume")
         .px(18.0)
