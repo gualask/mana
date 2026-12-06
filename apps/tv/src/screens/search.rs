@@ -1,10 +1,8 @@
 //! The search: an on-screen keyboard, used with the arrows or the pointer,
-//! and what it finds as the text grows, among the list's channels and the
-//! events of the folders' saved copies, read when the search opens: no
-//! request goes to the network.
+//! and what it finds as the text grows, in what the core's index holds.
 
-use mana_core::catalog::search::Index;
-use mana_core::catalog::{Channel, Play, by_start};
+use mana_core::catalog::search::{Index, has_words};
+use mana_core::catalog::{Channel, Play};
 use mana_core::language::{Language, Localized};
 use mana_core::text;
 
@@ -48,9 +46,9 @@ pub(super) struct Search {
 }
 
 impl Search {
-    /// A search among `pool`.
-    pub(super) fn new(pool: Vec<Channel>) -> Self {
-        Self { query: String::new(), pool: Index::new(pool), found: Vec::new(), key: 0, on_results: false, result: 0, first: 0, notice: None }
+    /// A search in `pool`.
+    pub(super) fn new(pool: Index) -> Self {
+        Self { query: String::new(), pool, found: Vec::new(), key: 0, on_results: false, result: 0, first: 0, notice: None }
     }
 
     /// The arrows move on the keyboard, and from its right edge to the
@@ -173,28 +171,18 @@ impl Search {
 
     /// Above the results: how many were found, or what to type.
     fn header(&self, language: Language) -> String {
-        if self.query.trim().is_empty() {
-            text!(language, "search-hint")
-        } else {
+        if has_words(&self.query) {
             text!(language, "search-found", count = self.found.len())
+        } else {
+            text!(language, "search-hint")
         }
     }
 }
 
 impl App {
-    /// Opens the search among the list's channels and the events of the
-    /// folders' saved copies: the channels first, then the events by time.
+    /// Opens the search in the list and its folders' saved copies.
     pub(super) fn open_search(&mut self) {
-        let list = self.list_channels();
-        let mut pool: Vec<Channel> = list.iter().filter(|c| !matches!(c.play, Ok(Play::Folder(_)))).cloned().collect();
-        let saved = list.iter().filter_map(|c| match &c.play {
-            Ok(Play::Folder(folder)) => self.folders.saved(folder),
-            _ => None,
-        });
-        let mut events: Vec<Channel> = saved.flatten().collect();
-        by_start(&mut events);
-        pool.extend(events);
-        self.search = Some(Search::new(pool));
+        self.search = Some(Search::new(Index::of_list(self.list_channels(), &self.folders)));
     }
 
     /// Sends a key to the search: it closes, or plays a result, saying why
@@ -239,7 +227,7 @@ mod tests {
 
     #[test]
     fn typing_narrows_the_results_and_delete_widens_them() {
-        let mut search = Search::new(pool());
+        let mut search = Search::new(Index::new(pool()));
         typed(&mut search, "FIOR");
         assert_eq!(search.found.len(), 2);
         typed(&mut search, " ROMA");
@@ -253,7 +241,7 @@ mod tests {
 
     #[test]
     fn the_arrows_cross_the_keyboard_and_reach_the_results_from_its_right_edge() {
-        let mut search = Search::new(pool());
+        let mut search = Search::new(Index::new(pool()));
         typed(&mut search, "RAI");
         search.point_key(0);
         search.handle(Action::Up);

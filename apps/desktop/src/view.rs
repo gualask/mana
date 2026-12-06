@@ -1,20 +1,22 @@
 //! The window: the home screen while nothing plays, as on the TV, over
-//! the background the TV's screens share, and the settings over it while
-//! open (setup.rs); else the video over the whole of it, the list on the
-//! left while open, the status at the top while there is something to
-//! say. The volume's bar shows at the bottom of both a moment after the
-//! volume changes.
+//! the background the TV's screens share, and the settings (setup.rs) or
+//! the search (search.rs) over it while open; else the video over the
+//! whole of it, the list on the left while open, the status at the top
+//! while there is something to say. The volume's bar shows at the bottom
+//! of both a moment after the volume changes (volume.rs).
 
 use mana_core::catalog::logos::{BOX, Placeholder};
 use mana_core::look;
 use mana_core::session::State as Viewing;
 use mana_core::text;
 use rune::tok::{self, TextStyle};
-use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Shape, SurfaceFit, canvas, col, el, oklch, row, text};
+use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, oklch, row, text};
 
 use crate::app::{App, Focus, Kind, Note, Row};
 
+mod search;
 mod setup;
+mod volume;
 
 const PANEL_WIDTH: f32 = 520.0;
 /// The home screen's rows, as wide as the TV's for a 720p window.
@@ -28,22 +30,15 @@ const DETAIL: TextStyle = TextStyle::new(13.0, 400.0);
 const HEADING: TextStyle = TextStyle::new(22.0, 700.0);
 const TITLE: TextStyle = TextStyle::new(44.0, 700.0);
 const INITIAL: TextStyle = TextStyle::new(18.0, 600.0);
-/// The volume's bar: its length at 100, its thickness, its distance from
-/// the bottom, and the room its number takes, so that the panel keeps its
-/// width as the level changes.
-const BAR_WIDTH: f32 = 260.0;
-const BAR_HEIGHT: f32 = 6.0;
-const BAR_BOTTOM: f32 = 56.0;
-const LEVEL_WIDTH: f32 = 40.0;
-const SPEAKER: f32 = 24.0;
 
 pub fn view(app: &App, _: &mut Cx<App>) -> El {
     let root = match () {
         _ if !app.home() => watching(app),
         _ if app.setup.open => setup::setup(app),
+        _ if app.searching() => search::search(app),
         _ => home(app),
     };
-    if app.volume_shown() { root.child(volume(app)) } else { root }
+    if app.volume_shown() { root.child(volume::volume(app)) } else { root }
 }
 
 /// The home screen: the title, «Search» and «Settings» at the top right,
@@ -59,13 +54,18 @@ fn home(app: &App) -> El {
         .child(button(app, Focus::Search, text!(app.language, "search")))
         .child(button(app, Focus::Settings, text!(app.language, "settings")));
     let top = row().w_full().items_start().child(heading).child(el().grow(1.0)).child(buttons);
-    let mut page = col().gap(16.0).child(top);
+    with_rows(app, col().gap(16.0).child(top), text!(app.language, "desktop-home-hint"))
+}
+
+/// A screen of rows without a video: `page`, then the status while there
+/// is something to say, the rows of the level on top and `hint`.
+fn with_rows(app: &App, mut page: El, hint: String) -> El {
+    let t = tok::theme(true);
     if let Some(status) = app.status() {
         page = page.child(text(status).font(DETAIL).color(t.text_secondary).wrap());
     }
     let rows = col().w(HOME_ROWS_WIDTH).grow(1.0).min_h(0.0).child(rows(app));
-    let hint = text(text!(app.language, "desktop-home-hint")).font(DETAIL).color(t.text_secondary).wrap();
-    screen(app, page.child(rows).child(hint))
+    screen(app, page.child(rows).child(text(hint).font(DETAIL).color(t.text_secondary).wrap()))
 }
 
 /// A screen without a video, as on the TV: `page` within its margins, over
@@ -139,6 +139,7 @@ fn title(app: &App) -> String {
         Kind::Folder(folder) => {
             text!(app.language, "channels-folder-header", folder = folder.title(app.language).as_ref(), focus = focus, count = count)
         }
+        Kind::Search => text!(app.language, "desktop-search-header", query = app.search.query.text.trim(), focus = focus, count = count),
         Kind::Signals(event) => format!("{} · {} · {focus}/{count}", text!(app.language, "signals-title"), event.title(app.language)),
     }
 }
@@ -173,6 +174,12 @@ fn names(item: &Row, secondary: Color) -> El {
     }
     title = title.child(text(item.title.clone()).font(NAME).color(t.text).single_line());
     col().gap(2.0).child(title).child(text(item.detail.clone()).font(DETAIL).color(secondary).single_line())
+}
+
+/// A text field framed as a row, in the focus's blue while it has it.
+fn framed(input: El, focused: bool) -> El {
+    let frame = col().w_full().px(16.0).py(12.0).radius(10.0).fill(Color::WHITE.alpha(0.08));
+    frame.border(2.0, if focused { focus_fill() } else { Color::TRANSPARENT }).child(input)
 }
 
 /// What the focused row or button is filled with.
@@ -234,52 +241,4 @@ fn status(app: &App) -> Option<El> {
         panel = panel.child(text(status).font(DETAIL).color(t.text_secondary));
     }
     Some(panel)
-}
-
-/// The volume as TVs show it: a speaker, a bar as long as the level and
-/// the level's number; while muted, the speaker crossed, the bar grey and
-/// the word instead of the number.
-fn volume(app: &App) -> El {
-    let t = tok::theme(true);
-    let (level, muted) = (app.volume.level(), app.volume.muted());
-    let color = if muted { t.text_secondary } else { t.text };
-    let label = if muted { text!(app.language, "desktop-muted") } else { level.to_string() };
-    let label = row().min_w(LEVEL_WIDTH).justify_end().child(text(label).font(NAME).color(color).single_line());
-    let panel = row()
-        .key("volume")
-        .px(18.0)
-        .py(12.0)
-        .gap(14.0)
-        .items_center()
-        .radius(12.0)
-        .fill(Color::BLACK.alpha(0.6))
-        .child(canvas(speaker(muted, color)).w(SPEAKER).h(SPEAKER))
-        .child(volume_bar(level, muted))
-        .child(label);
-    // Centred in what the list over the video leaves of the window.
-    let left = if app.list_open && !app.home() { PANEL_WIDTH } else { 0.0 };
-    row().pin(Some(left), None, Some(0.0), Some(BAR_BOTTOM)).justify_center().child(panel)
-}
-
-/// A bar as long as the volume's `level`, grey while `muted`.
-fn volume_bar(level: u32, muted: bool) -> El {
-    let filled = if muted { oklch(0.45, 0.0, 0.0) } else { oklch(0.72, 0.15, 262.0) };
-    el().w(BAR_WIDTH)
-        .h(BAR_HEIGHT)
-        .radius(BAR_HEIGHT / 2.0)
-        .fill(Color::WHITE.alpha(0.2))
-        .child(el().w(BAR_WIDTH * level.min(100) as f32 / 100.0).h_full().radius(BAR_HEIGHT / 2.0).fill(filled))
-}
-
-/// A speaker in a box of `SPEAKER` points: its body and cone, then two
-/// waves, or a cross while muted.
-fn speaker(muted: bool, color: Color) -> Shape {
-    let shape = Shape::new().fill(vec![[3.0, 9.0], [8.0, 9.0], [13.0, 4.0], [13.0, 20.0], [8.0, 15.0], [3.0, 15.0]], color);
-    if muted {
-        return shape.stroke(vec![[16.5, 9.0], [22.5, 15.0]], 2.0, color).stroke(vec![[22.5, 9.0], [16.5, 15.0]], 2.0, color);
-    }
-    let wave = |radius: f32| -> Vec<[f32; 2]> {
-        (-4..=4).map(|i| (i as f32 * 0.16).sin_cos()).map(|(sin, cos)| [10.0 + radius * cos, 12.0 + radius * sin]).collect()
-    };
-    shape.stroke(wave(6.5), 2.0, color).stroke(wave(10.5), 2.0, color)
 }

@@ -1,7 +1,7 @@
 //! The levels the list goes through, as on the TV: the channels, a
-//! folder's events, an event's signals; each a list of rows. A level opened
-//! from a row keeps its channel, whose name each frame reads in its
-//! language.
+//! folder's events, an event's signals, and what a search found; each a
+//! list of rows. A level opened from a row keeps its channel, whose name
+//! each frame reads in its language.
 
 use mana_core::catalog::logos::room_for_logos;
 use mana_core::catalog::{Channel, Folder, Play};
@@ -44,6 +44,8 @@ pub enum Kind {
     Folder(Channel),
     /// The signals of an event: its channel.
     Signals(Channel),
+    /// What the search found (search.rs).
+    Search,
 }
 
 pub struct Level {
@@ -53,9 +55,14 @@ pub struct Level {
 }
 
 impl Level {
+    /// The channels of its rows: none over signals.
+    pub fn channels(&self) -> impl Iterator<Item = &Channel> {
+        self.rows.iter().filter_map(Row::channel)
+    }
+
     /// Whether its rows leave room for a logo (`room_for_logos`).
     pub fn with_logos(&self) -> bool {
-        room_for_logos(self.rows.iter().filter_map(Row::channel))
+        room_for_logos(self.channels())
     }
 
     /// The folder whose events it shows, if it is one.
@@ -72,6 +79,7 @@ impl Level {
         match &self.kind {
             Kind::List => Some(LIST),
             Kind::Folder(_) => self.folder().map(|folder| folder.name.as_str()),
+            Kind::Search => Some(SEARCH),
             Kind::Signals(_) => None,
         }
     }
@@ -79,7 +87,7 @@ impl Level {
     /// Its channels' names and details again in `language`. The focus stays.
     pub fn relabel(&mut self, language: Language) {
         let Some(prefix) = self.prefix() else { return };
-        let channels: Vec<Channel> = self.rows.iter().filter_map(Row::channel).cloned().collect();
+        let channels: Vec<Channel> = self.channels().cloned().collect();
         let relabelled = rows(&channels, prefix, language);
         self.rows = relabelled;
     }
@@ -87,12 +95,14 @@ impl Level {
 
 /// The key prefix of the list's rows.
 pub(super) const LIST: &str = "l";
+/// The key prefix of what the search found.
+pub(super) const SEARCH: &str = "q";
 
 /// The levels open, the list first: the list never closes, so there is
 /// always a level on top.
 pub struct Levels {
     list: Level,
-    /// A folder, then an event's signals, opened from the list.
+    /// A folder, the search, an event's signals, opened over the list.
     opened: Vec<Level>,
 }
 

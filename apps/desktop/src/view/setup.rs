@@ -9,7 +9,7 @@ use mana_core::text;
 use rune::tok;
 use rune::{Color, El, InputMode, KeyEvent, TextEdit, Tx, col, el, text, text_input};
 
-use super::{DETAIL, HEADING, NAME, TITLE, focus_fill, rgb};
+use super::{DETAIL, HEADING, NAME, TITLE, focus_fill, framed, rgb};
 use crate::app::App;
 use crate::app::setup::Row;
 
@@ -79,14 +79,7 @@ fn field(app: &App) -> El {
         .on_edit(|app: &mut App| -> &mut TextEdit { &mut app.setup.address })
         .on_input_key(|app: &mut App, event: &KeyEvent, _: &mut Tx| app.on_address_key(&event.key))
         .on_submit(|app: &mut App, _: &mut Tx| app.take_address());
-    col()
-        .w_full()
-        .px(16.0)
-        .py(12.0)
-        .radius(10.0)
-        .fill(Color::WHITE.alpha(0.08))
-        .border(2.0, if focused { focus_fill() } else { Color::TRANSPARENT })
-        .child(input)
+    framed(input, focused)
 }
 
 /// A row Enter acts on, filled as a row of the list when focused; dimmed

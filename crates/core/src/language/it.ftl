@@ -249,5 +249,7 @@ desktop-notice-not-saved = Non salvata: { $reason }. Mana tiene la lista di prim
 desktop-notice-no-address = Nessun indirizzo: scrivilo qui sopra
 desktop-hint = ↑ ↓ riga · ← → pagina · Invio sceglie · Esc indietro · Spazio pausa · + − volume · M muto
 desktop-home-hint = ↑ ↓ riga · Pag ↑ ↓ pagina · → Cerca e Impostazioni · Invio sceglie · Esc indietro · + − volume · M muto
+desktop-search-header = Cerca «{ $query }» · { $focus } di { $count }
+desktop-search-hint = Scrivi per cercare · ↑ ↓ risultato · Pag ↑ ↓ pagina · Invio riproduce · Esc chiude
 desktop-muted = Muto
 desktop-folder = cartella

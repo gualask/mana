@@ -175,7 +175,7 @@ crates/core/                # mana-core: no platform dependency; of the screens,
     live/                   # playable.rs (a stream to play), hls/ (playlist, openings, downloader, variant choice, progress, stream to the demuxer, segments, AES-128 decryption, packed audio, continuous TS stream, MPEG-TS packets)
     playback/               # ports, demux, reader (demux thread), feeder/ (one opening, feeding, presentation), timeline, silence, ffmpeg/ (wrapper, and the C shim: shim.c with probe.c and mp4.c, transcoder.c for MPEG audio to AAC), fake.rs for the tests
     source/                 # source files: contract (mod.rs), reading (reading.rs), templates (template.rs), errors (error.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs, recipe calls in validate/calls.rs), engine (run/: flows and limits, failures, values and templates, operations, with list.map, the formats they read and AES in ops/)
-    catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), the list's state and a download's outcome as the screens say them (update/state.rs), folders of the sources' catalogues (folder.rs), search by name (search.rs), logo thumbnails kept on disk (logos.rs), device identifier
+    catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), the list's state and a download's outcome as the screens say them (update/state.rs), folders of the sources' catalogues (folder.rs), search by name in the list and the folders' saved copies (search.rs), logo thumbnails kept on disk (logos.rs), device identifier
     language/               # Fluent catalogs (en.ftl, it.ftl) and text! (mod.rs), the viewer's choice and the language in use (choice.rs); tests.rs checks the catalogs against every text! in the workspace
     look.rs                 # the background of the screens without a video, shared by both apps (look/background.png)
     net.rs, log.rs, adts.rs, clock.rs (local time of events, with clock.c), files.rs (files of the data folder written whole)
@@ -190,7 +190,7 @@ apps/
       platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
-  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note and the settings in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings in view/setup.rs), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
+  desktop/                  # mana-desktop, alpha: state (app.rs, with levels, keys, logos, the status's note, the settings and the search in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs, audio, clock)
 ```
 
 `session` exists because two clients, the TV and the automated trials, and

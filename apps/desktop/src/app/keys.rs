@@ -2,19 +2,22 @@
 //! arrows move among the rows and, with right and left, to «Search» and
 //! «Settings» and back; Enter chooses (a folder opens, a channel or a
 //! signal plays, an event with several signals shows them); Esc goes back
-//! a level; Enter on «Settings» opens them (setup.rs, which takes the keys
-//! while they are open). Over a video Enter opens the list, where left and
-//! right move by a page; Esc goes back a level, then hides the list, then
-//! stops the video. Page Up and Page Down move by a page wherever the rows
-//! show. Space pauses and resumes what plays, + and − change the volume,
-//! M mutes it.
+//! a level; Enter on «Search» opens the search, whose field passes these
+//! keys on (search.rs), and on «Settings» the settings (setup.rs, which
+//! takes the keys while they are open). Over a video Enter opens the list,
+//! where left and right move by a page; Esc goes back a level, then hides
+//! the list, then stops the video. Page Up and Page Down move by a page
+//! wherever the rows show. Text typed goes to the text field on screen,
+//! which takes the focus back; without one, Space pauses and resumes what
+//! plays, + and − change the volume, M mutes it.
 
 use mana_core::catalog::{Channel, Folder, Play};
 use mana_core::playback::Settings;
 use mana_core::session::{Candidates, Program};
-use rune::{Key, KeyEvent};
+use rune::{Key, KeyEvent, TextEdit};
 
 use super::levels::rows;
+use super::setup;
 use crate::backend::Volume;
 use super::{Action, App, Focus, Kind, Level, Note};
 
@@ -25,9 +28,10 @@ impl App {
     /// Does what the key of `event` does; whether it did anything.
     pub fn on_key(&mut self, event: &KeyEvent) -> bool {
         match &event.key {
-            Key::Text(text) => self.typed(text),
+            Key::Text(text) => self.on_text(text),
             key if self.setup.open => self.on_setup(key),
             Key::Escape => self.go_back(),
+            key if self.searching() => self.in_rows(key),
             key if self.home() => self.on_home(key),
             Key::Enter if !self.list_open => {
                 self.open_list();
@@ -44,6 +48,10 @@ impl App {
     /// buttons and back, as on the TV.
     fn on_home(&mut self, key: &Key) -> bool {
         self.focus = match (key, self.focus) {
+            (Key::Enter, Focus::Search) => {
+                self.open_search();
+                return true;
+            }
             (Key::Enter, Focus::Settings) => {
                 self.open_setup();
                 return true;
@@ -85,9 +93,11 @@ impl App {
     fn go_back(&mut self) -> bool {
         match escape(self.home(), self.list_open, self.levels.depth()) {
             Escape::Up => {
+                // Closing the search gives the focus back to «Search», as on the TV.
+                let search = matches!(self.levels.top().kind, Kind::Search);
                 self.levels.close();
                 self.version += 1;
-                self.focus = Focus::Rows;
+                self.focus = if search { Focus::Search } else { Focus::Rows };
             }
             Escape::Hide => self.list_open = false,
             Escape::Stop => {
@@ -98,6 +108,28 @@ impl App {
             Escape::Nothing => return false,
         }
         true
+    }
+
+    /// Text typed outside a field: into the text field on screen, which
+    /// takes the focus back, the search finding again; else a command.
+    fn on_text(&mut self, text: &str) -> bool {
+        let Some(field) = self.field_shown() else { return self.typed(text) };
+        field.focused = true;
+        field.insert(text);
+        self.find();
+        true
+    }
+
+    /// The text field on screen: the search's, or the settings' address
+    /// while its row has the focus.
+    fn field_shown(&mut self) -> Option<&mut TextEdit> {
+        if self.searching() {
+            Some(&mut self.search.query)
+        } else if self.setup.open && self.setup.row == setup::Row::Address {
+            Some(&mut self.setup.address)
+        } else {
+            None
+        }
     }
 
     /// A key that types `text`: Space, +, − and M; whether it was one.

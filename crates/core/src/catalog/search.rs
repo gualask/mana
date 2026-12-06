@@ -1,8 +1,11 @@
 //! Finding channels and events by name: the text typed against each one's
 //! title and group, regardless of case and accents, so that `serie a`
-//! finds the matches of Serie A and `fior` Monza - Fiorentina.
+//! finds the matches of Serie A and `fior` Monza - Fiorentina. What is
+//! searched is the list's channels and the events of the folders' saved
+//! copies, read when the search opens: no request goes to the network.
 
-use super::Channel;
+use super::folder::Folders;
+use super::{Channel, Folder, Play, by_start};
 
 /// At most this many channels found, the first in order.
 pub const MAX_FOUND: usize = 200;
@@ -16,6 +19,12 @@ pub struct Index {
 }
 
 impl Index {
+    /// The channels of `list` and the events of its folders' copies that
+    /// `folders` keeps.
+    pub fn of_list(list: &[Channel], folders: &Folders) -> Self {
+        Self::new(pool(list, |folder| folders.saved(folder)))
+    }
+
     pub fn new(channels: Vec<Channel>) -> Self {
         let texts = channels.iter().map(|c| fold(&format!("{} {}", c.name.as_deref().unwrap_or(""), c.group.as_deref().unwrap_or("")))).collect();
         Self { channels, texts }
@@ -24,13 +33,31 @@ impl Index {
     /// The channels whose title or group contains every word of `query`,
     /// in their order; none for a query without words.
     pub fn search(&self, query: &str) -> Vec<Channel> {
-        let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
-        if words.is_empty() {
+        if !has_words(query) {
             return Vec::new();
         }
+        let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
         let found = self.channels.iter().zip(&self.texts).filter(|(_, text)| words.iter().all(|word| text.contains(word.as_str())));
         found.map(|(channel, _)| channel.clone()).take(MAX_FOUND).collect()
     }
+}
+
+/// Whether `query` has a word to search: one without finds nothing, and
+/// the screens say what to type instead.
+pub fn has_words(query: &str) -> bool {
+    query.split_whitespace().next().is_some()
+}
+
+/// What the search looks in: the channels of `list` but its folders, then
+/// the events of the folders' `saved` copies by their start.
+fn pool(list: &[Channel], saved: impl Fn(&Folder) -> Option<Vec<Channel>>) -> Vec<Channel> {
+    let folder = |channel: &Channel| match &channel.play {
+        Ok(Play::Folder(folder)) => Some(folder.clone()),
+        _ => None,
+    };
+    let mut events: Vec<Channel> = list.iter().filter_map(folder).filter_map(|folder| saved(&folder)).flatten().collect();
+    by_start(&mut events);
+    list.iter().filter(|channel| folder(channel).is_none()).cloned().chain(events).collect()
 }
 
 /// `text` in lowercase, the accents of Latin letters taken off.
@@ -63,6 +90,8 @@ fn unaccented(c: char) -> char {
 mod tests {
     use super::*;
     use crate::catalog::ChannelError;
+    use crate::catalog::list::{self, Entry};
+    use crate::catalog::update::tests::with_catalogue;
 
     fn channel(name: &str, group: &str) -> Channel {
         let group = (!group.is_empty()).then(|| group.to_string());
@@ -87,7 +116,7 @@ mod tests {
         assert_eq!(names(&index.search("sao serie")), ["Botafogo FR - São Paulo"]);
         assert_eq!(names(&index.search("MALMO")), ["Malmö - Hammarby"]);
         assert_eq!(names(&index.search("rai 1")), ["Rai 1"]);
-        assert!(index.search("  ").is_empty());
+        assert!(index.search("  ").is_empty() && !has_words(" \t") && has_words(" rai "));
         assert!(index.search("juventus").is_empty());
     }
 
@@ -96,5 +125,17 @@ mod tests {
         let channels: Vec<Channel> = (0..MAX_FOUND + 5).map(|i| channel(&format!("Event {i}"), "")).collect();
         let found = Index::new(channels).search("event");
         assert_eq!(names(&found), (0..MAX_FOUND).map(|i| format!("Event {i}")).collect::<Vec<_>>(), "the first, in order");
+    }
+
+    #[test]
+    fn the_list_channels_come_first_then_the_saved_events_by_start_and_never_the_folders() {
+        let list = list::parse(&with_catalogue("127.0.0.1:9", &[]), || Some("d-1".into())).unwrap();
+        let Some(Entry::Folder(folder)) = list.entries.into_iter().next() else { panic!("no folder") };
+        let event = |name: &str, starts_at| Channel { starts_at, ..channel(name, "") };
+        let opened = Channel { play: Ok(Play::Folder(folder.clone())), ..channel("Events", "") };
+        let unread = Channel { play: Ok(Play::Folder(Folder { name: "unread".into(), ..folder })), ..channel("Unread", "") };
+        let saved = |folder: &Folder| (folder.name != "unread").then(|| vec![event("Late", Some(2)), event("Untimed", None), event("Early", Some(1))]);
+        let found = pool(&[opened, channel("Rai 1", ""), unread], saved);
+        assert_eq!(names(&found), ["Rai 1", "Early", "Late", "Untimed"]);
     }
 }

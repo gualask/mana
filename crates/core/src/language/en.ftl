@@ -251,5 +251,7 @@ desktop-notice-not-saved = Not saved: { $reason }. Mana keeps the previous list.
 desktop-notice-no-address = No address: type it above
 desktop-hint = ↑ ↓ row · ← → page · Enter chooses · Esc back · Space pause · + − volume · M mute
 desktop-home-hint = ↑ ↓ row · Page ↑ ↓ page · → Search and Settings · Enter chooses · Esc back · + − volume · M mute
+desktop-search-header = Search «{ $query }» · { $focus } of { $count }
+desktop-search-hint = Type to search · ↑ ↓ result · Page ↑ ↓ page · Enter plays · Esc closes
 desktop-muted = Muted
 desktop-folder = folder

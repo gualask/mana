@@ -2,14 +2,16 @@
 //! with the list over it while something does; the levels of the list
 //! (levels.rs) and what the keys do with them (keys.rs); what the threads
 //! bring, the list, a folder's events, an event's signals, the logos
-//! (logos.rs); the settings screen (setup.rs); what plays, through the
-//! core's viewing session; and what the status says (note.rs).
+//! (logos.rs); the settings screen (setup.rs); the search (search.rs); what
+//! plays, through the core's viewing session; and what the status says
+//! (note.rs).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mana_core::catalog::Channel;
 use mana_core::catalog::folder::Folders;
+use mana_core::catalog::search::Index;
 use mana_core::catalog::update::{Outcome, Updater};
 use mana_core::language::{Choice, Language};
 use mana_core::look;
@@ -22,12 +24,14 @@ mod keys;
 mod levels;
 mod logos;
 mod note;
+mod search;
 pub mod setup;
 
 pub use levels::{Action, Kind, Level, Levels, Row};
 use levels::{rows, signal_row};
 use logos::Logos;
 pub use note::Note;
+use search::Search;
 use setup::Setup;
 
 use crate::awake::Awake;
@@ -68,6 +72,8 @@ pub struct App {
     revealed: Option<String>,
     pub updater: Updater,
     pub setup: Setup,
+    /// The text of the last search and what it looks in.
+    pub search: Search,
     folders: Folders,
     pub logos: Logos,
     /// The signals asked of an event: its channel and the item asked.
@@ -109,6 +115,7 @@ impl App {
             revealed: None,
             updater,
             setup: Setup::new(),
+            search: Search::new(Index::new(Vec::new())),
             folders: Folders::new(data),
             logos: Logos::new(data),
             asking: None,
