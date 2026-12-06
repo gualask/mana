@@ -286,8 +286,10 @@ which is closed at first and open when viewing starts, until the TV shows
 the first frame and for 5 s after, while the loading indicator spins in the
 center ([loader.rs](../apps/tv/src/screens/loader.rs)): channel, status and
 viewing time, video and audio of the section on air and, on live streams
-with several variants, the chosen quality and the heights offered
-([info.rs](../apps/tv/src/screens/info.rs)). On a live stream with several
+with several variants, the chosen quality and the heights offered, as the
+core says them and decides when they show, for the desktop too
+([session/info.rs](../crates/core/src/session/info.rs), drawn in
+[info.rs](../apps/tv/src/screens/info.rs)). On a live stream with several
 variants the right arrow opens the quality menu: "Auto" or one of the
 heights offered, applied from the next segment and kept when changing
 channel ([quality_menu.rs](../apps/tv/src/screens/quality_menu.rs)).

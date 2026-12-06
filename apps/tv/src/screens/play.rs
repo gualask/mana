@@ -85,9 +85,6 @@ impl App {
         if !self.session.is_playing() {
             return;
         }
-        if self.session.is_paused() {
-            self.info.started();
-        }
         if let Err(failure) = self.session.pause_or_resume() {
             self.message = Some(Message::NotStarted(failure));
         }
@@ -101,7 +98,6 @@ impl App {
         self.setup = None;
         self.signals = None;
         self.signals_open = false;
-        self.info.started();
         self.message = self.session.play(name, program, settings::load().playback).err().map(Message::NotStarted);
     }
 }

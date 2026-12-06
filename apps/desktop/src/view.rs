@@ -1,19 +1,20 @@
 //! The window: the home screen while nothing plays, as on the TV, over
 //! the background the TV's screens share, and the settings (setup.rs) or
 //! the search (search.rs) over it while open; else the video over the
-//! whole of it, the list on the left while open, the status at the top
-//! while there is something to say. The volume's bar shows at the bottom
+//! whole of it, the list on the left while open, the information at the
+//! bottom while it shows (info.rs) and a note at the top while there is
+//! one. The volume's bar shows at the bottom
 //! of both a moment after the volume changes (volume.rs).
 
 use mana_core::catalog::logos::{BOX, Placeholder};
 use mana_core::look;
-use mana_core::session::State as Viewing;
 use mana_core::text;
 use rune::tok::{self, TextStyle};
 use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, oklch, row, text};
 
 use crate::app::{App, Focus, Kind, Note, Row};
 
+mod info;
 mod search;
 mod setup;
 mod volume;
@@ -82,15 +83,19 @@ fn button(app: &App, focus: Focus, label: String) -> El {
     row().px(22.0).py(12.0).radius(10.0).fill(fill).child(text(label).font(NAME).color(tok::theme(true).text).single_line())
 }
 
-/// What plays, with the list over it while open and the status.
+/// What plays, with the list over it while open, the information panel
+/// while it shows and the note.
 fn watching(app: &App) -> El {
     let video = el().key("video").w_full().h_full().native_surface(&app.surface, SurfaceFit::Fit);
     let mut root = el().w_full().h_full().fill(Color::BLACK).child(video);
     if app.list_open {
         root = root.child(list(app));
     }
-    if let Some(status) = status(app) {
-        root = root.child(status);
+    if let Some(shown) = app.info() {
+        root = root.child(info::info(app, &shown));
+    }
+    if let Some(note) = note(app) {
+        root = root.child(note);
     }
     root
 }
@@ -176,6 +181,12 @@ fn names(item: &Row, secondary: Color) -> El {
     col().gap(2.0).child(title).child(text(item.detail.clone()).font(DETAIL).color(secondary).single_line())
 }
 
+/// Where what shows over the video starts from the left: past the list
+/// while it is open over it.
+fn beside_list(app: &App) -> f32 {
+    if app.list_open && !app.home() { PANEL_WIDTH } else { 0.0 }
+}
+
 /// A text field framed as a row, in the focus's blue while it has it.
 fn framed(input: El, focused: bool) -> El {
     let frame = col().w_full().px(16.0).py(12.0).radius(10.0).fill(Color::WHITE.alpha(0.08));
@@ -213,32 +224,13 @@ fn logo(app: &App, item: &Row) -> El {
     frame.fill(oklch(0.29, 0.03, 265.0)).center().child(mark)
 }
 
-/// The name and the state of what plays, with the list open or while there
-/// is something to say: hidden over a video that plays, as a static panel
-/// can mark an OLED screen.
-fn status(app: &App) -> Option<El> {
-    let t = tok::theme(true);
-    let playing = app.session.stats().is_some_and(|stats| stats.state == Viewing::Playing);
-    if !app.list_open && playing && matches!(app.note, Note::None) {
+/// The note over the video while there is one: a folder or a channel that
+/// does not open, the signals asked. What plays and its state are the
+/// information panel's.
+fn note(app: &App) -> Option<El> {
+    if matches!(app.note, Note::None) {
         return None;
     }
-    let (name, status) = (app.playing(), app.status());
-    if name.is_none() && status.is_none() {
-        return None;
-    }
-    let mut panel = col()
-        .key("status")
-        .absolute(if app.list_open { PANEL_WIDTH + 24.0 } else { 24.0 }, 24.0)
-        .px(14.0)
-        .py(10.0)
-        .gap(4.0)
-        .radius(10.0)
-        .fill(Color::BLACK.alpha(0.6));
-    if let Some(name) = name {
-        panel = panel.child(text(name).font(NAME).color(t.text));
-    }
-    if let Some(status) = status {
-        panel = panel.child(text(status).font(DETAIL).color(t.text_secondary));
-    }
-    Some(panel)
+    let panel = col().key("note").absolute(beside_list(app) + 24.0, 24.0).px(14.0).py(10.0).radius(10.0);
+    Some(panel.fill(Color::BLACK.alpha(0.6)).child(text(app.status()?).font(DETAIL).color(tok::theme(true).text)))
 }

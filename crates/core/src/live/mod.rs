@@ -26,6 +26,16 @@ pub enum Quality {
     Lines(u32),
 }
 
+impl Quality {
+    /// How the screens show it: «Auto», or the lines as «720p».
+    pub fn label(self) -> String {
+        match self {
+            Self::Auto => "Auto".into(),
+            Self::Lines(_) => self.to_string(),
+        }
+    }
+}
+
 impl std::fmt::Display for Quality {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {

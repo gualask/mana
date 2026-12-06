@@ -5,8 +5,9 @@
 //! a level; Enter on «Search» opens the search, whose field passes these
 //! keys on (search.rs), and on «Settings» the settings (setup.rs, which
 //! takes the keys while they are open). Over a video Enter opens the list,
-//! where left and right move by a page; Esc goes back a level, then hides
-//! the list, then stops the video. Page Up and Page Down move by a page
+//! where left and right move by a page, and up and down show and hide the
+//! information while it is closed; Esc goes back a level, then hides the
+//! list, then stops the video. Page Up and Page Down move by a page
 //! wherever the rows show. Text typed goes to the text field on screen,
 //! which takes the focus back; without one, Space pauses and resumes what
 //! plays, + and − change the volume, M mutes it.
@@ -35,6 +36,10 @@ impl App {
             key if self.home() => self.on_home(key),
             Key::Enter if !self.list_open => {
                 self.open_list();
+                true
+            }
+            Key::Up | Key::Down if !self.list_open => {
+                self.info.toggle();
                 true
             }
             Key::Left if self.list_open => self.step(-PAGE),

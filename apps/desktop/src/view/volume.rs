@@ -5,7 +5,7 @@ use mana_core::text;
 use rune::tok;
 use rune::{Color, El, Shape, canvas, el, oklch, row, text};
 
-use super::{NAME, PANEL_WIDTH};
+use super::{NAME, beside_list, info};
 use crate::app::App;
 
 /// The volume's bar: its length at 100, its thickness, its distance from
@@ -37,9 +37,10 @@ pub(super) fn volume(app: &App) -> El {
         .child(canvas(speaker(muted, color)).w(SPEAKER).h(SPEAKER))
         .child(volume_bar(level, muted))
         .child(label);
-    // Centred in what the list over the video leaves of the window.
-    let left = if app.list_open && !app.home() { PANEL_WIDTH } else { 0.0 };
-    row().pin(Some(left), None, Some(0.0), Some(BAR_BOTTOM)).justify_center().child(panel)
+    // Centred in what the list over the video leaves of the window, above
+    // the information panel while it shows.
+    let bottom = if app.info().is_some() { BAR_BOTTOM + info::ROOM } else { BAR_BOTTOM };
+    row().pin(Some(beside_list(app)), None, Some(0.0), Some(bottom)).justify_center().child(panel)
 }
 
 /// A bar as long as the volume's `level`, grey while `muted`.

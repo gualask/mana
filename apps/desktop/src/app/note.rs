@@ -1,6 +1,7 @@
 //! What the status says: a note of what happened to a folder, an event's
 //! signals or the viewing asked, else the list's state while it has no
-//! channels, as the TV's home screen says it, else the viewing's state.
+//! channels, as the TV's home screen says it. What plays and its state are
+//! the information panel's (session::info).
 
 use mana_core::catalog::update::ListState;
 use mana_core::catalog::{Channel, ChannelError};
@@ -22,8 +23,7 @@ pub enum Note {
 }
 
 impl App {
-    /// The status line: the note, else the list's state, else the
-    /// viewing's.
+    /// The status line: the note, else the list's state.
     pub fn status(&self) -> Option<String> {
         let language = self.language;
         Some(match &self.note {
@@ -33,7 +33,7 @@ impl App {
             Note::SignalsNone(failure) => failure.text(language),
             Note::Unplayable { channel, error } => format!("{}: {}", channel.title(language), error.text(language)),
             Note::NotStarted(failure) => failure.text(language),
-            Note::None => return self.list_status().or_else(|| Some(self.session.stats()?.state.text(language))),
+            Note::None => return self.list_status(),
         })
     }
 

@@ -57,20 +57,12 @@ impl QualityMenu {
             if i == focus {
                 r.rect(bx, top, bw, bh, FOCUS);
             }
-            let width = t.draw(r, x + 36.0 * s, top + 12.0 * s, 32.0 * s, TEXT, &label(option));
+            let width = t.draw(r, x + 36.0 * s, top + 12.0 * s, 32.0 * s, TEXT, &option.label());
             let in_use_color = if i == focus { TEXT } else { MUTED };
             if option == current {
                 t.draw(r, x + 56.0 * s + width, top + 16.0 * s, 26.0 * s, in_use_color, &text!(language, "quality-in-use"));
             }
         }
-    }
-}
-
-/// How `quality` reads on the screens: «Auto», or the lines as «720p».
-pub(super) fn label(quality: Quality) -> String {
-    match quality {
-        Quality::Auto => "Auto".into(),
-        Quality::Lines(_) => quality.to_string(),
     }
 }
 

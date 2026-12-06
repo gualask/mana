@@ -1,9 +1,8 @@
-//! The loader over the video while a viewing waits for its first frame:
-//! dots on a circle at the centre of the screen, lit one after another.
+//! The loader over the video while a viewing waits for its first frame
+//! (`Stats::waiting`): dots on a circle at the centre of the screen, lit
+//! one after another.
 
 use std::time::Duration;
-
-use mana_core::session::{State, Stats};
 
 use super::TEXT;
 use super::gfx::Renderer;
@@ -19,12 +18,6 @@ const RADIUS: f32 = 40.0;
 const DOT: f32 = 10.0;
 /// The dimmest dot, at the end of the trail.
 const DIMMEST: f32 = 0.15;
-
-/// Whether the viewing waits for its first frame: it did not end, and the
-/// decoder shows nothing yet.
-pub fn waiting(stats: &Stats) -> bool {
-    stats.playback.presented_ms.is_none() && !stats.state.ended() && stats.state != State::Paused
-}
 
 /// The loader, `elapsed` after the viewing started, on a surface of
 /// `surface` drawable pixels.
@@ -51,8 +44,6 @@ fn dots(elapsed: Duration) -> impl Iterator<Item = (f32, f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use mana_core::session::State;
-
     use super::*;
 
     #[test]
@@ -65,18 +56,5 @@ mod tests {
         let later: Vec<_> = dots(STEP * 3).collect();
         assert_eq!(later[3].2, 1.0);
         assert!(later[2].2 > later[1].2 && later[1].2 > later[0].2);
-    }
-
-    #[test]
-    fn it_waits_until_a_frame_shows_or_the_viewing_ends() {
-        let mut stats = Stats::default();
-        assert!(waiting(&stats));
-        stats.state = State::Playing;
-        assert!(waiting(&stats));
-        stats.playback.presented_ms = Some(0);
-        assert!(!waiting(&stats));
-        stats.playback.presented_ms = None;
-        stats.state = State::Failed(mana_core::session::Failure::Thread("no network".into()));
-        assert!(!waiting(&stats));
     }
 }

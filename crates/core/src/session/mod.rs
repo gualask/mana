@@ -11,6 +11,7 @@
 
 mod candidates;
 mod guard;
+pub mod info;
 mod reopen;
 mod stats;
 
@@ -52,10 +53,14 @@ pub struct Session {
     turn: Arc<Turn>,
     /// For every viewing, until changed.
     quality: QualityChoice,
+    /// The viewings started or resumed so far.
+    started: u64,
 }
 
 struct Viewing {
     name: String,
+    /// Its number among the viewings started or resumed (`Stats::viewing`).
+    number: u64,
     /// What it plays, to play again on resuming.
     program: Program,
     settings: Settings,
@@ -68,7 +73,7 @@ struct Viewing {
 impl Session {
     /// A session whose viewings play on the backends `open` makes.
     pub fn new(open: OpenBackend) -> Self {
-        Self { open, viewing: None, stopping: Vec::new(), turn: Arc::default(), quality: QualityChoice::default() }
+        Self { open, viewing: None, stopping: Vec::new(), turn: Arc::default(), quality: QualityChoice::default(), started: 0 }
     }
 
     /// Plays `program`, shown as `name`, after stopping what was playing;
@@ -89,7 +94,8 @@ impl Session {
                 watch(&watched, &watched_settings, &in_turn.opener(open, &thread_stop), &thread_stop, &thread_shared, &quality);
             })
             .map_err(|e| Failure::Thread(e.to_string()))?;
-        self.viewing = Some(Viewing { name, program, settings, stop, shared, thread: Some(thread) });
+        self.started += 1;
+        self.viewing = Some(Viewing { name, number: self.started, program, settings, stop, shared, thread: Some(thread) });
         Ok(())
     }
 
@@ -169,7 +175,7 @@ impl Session {
 
     /// The viewing's state and counters, while there is one.
     pub fn stats(&self) -> Option<Stats> {
-        self.viewing.as_ref().map(|v| v.shared.merge(&v.name, self.quality.get()))
+        self.viewing.as_ref().map(|v| v.shared.merge(v.number, &v.name, self.quality.get()))
     }
 }
 

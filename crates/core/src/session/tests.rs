@@ -171,7 +171,7 @@ fn backends_open_in_turn_and_a_viewing_stopped_meanwhile_opens_none() {
 }
 
 #[test]
-fn a_viewing_paused_stops_and_resuming_asks_for_its_stream_again() {
+fn a_viewing_paused_stops_and_resuming_asks_for_its_stream_again_as_a_new_viewing() {
     let (address, asked) = serve(|_| (404, Vec::new()));
     let (open, _) = fake::open();
     let mut session = Session::new(open);
@@ -182,7 +182,7 @@ fn a_viewing_paused_stops_and_resuming_asks_for_its_stream_again() {
     session.pause_or_resume().unwrap();
     // Paused: still the viewing, saying so, its threads ending.
     let stats = session.stats().unwrap();
-    assert_eq!((stats.state, stats.name.as_str()), (State::Paused, "Live"));
+    assert_eq!((stats.state, stats.name.as_str(), stats.viewing), (State::Paused, "Live", 1), "the same viewing");
     assert!(session.is_playing() && session.is_paused());
     let deadline = Instant::now() + Duration::from_secs(5);
     while session.is_stopping() {
@@ -195,6 +195,7 @@ fn a_viewing_paused_stops_and_resuming_asks_for_its_stream_again() {
     // Resumed: the stream is asked for again, from the start.
     session.pause_or_resume().unwrap();
     assert!(!session.is_paused());
+    assert_eq!(session.stats().unwrap().viewing, 2, "a viewing resumed is a new one");
     let deadline = Instant::now() + Duration::from_secs(5);
     while asked.lock().unwrap().len() == before {
         assert!(Instant::now() < deadline, "the stream is not asked for again");

@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use channel_list::ChannelList;
 use folders::OpenFolder;
 use hits::Hits;
-use info::InfoPanel;
+use mana_core::session::info::Panel;
 use gfx::{Color, IMAGE_SLOTS, Renderer};
 use language::Languages;
 pub use loader::REDRAW as LOADER_REDRAW;
@@ -104,7 +104,7 @@ pub struct App {
     signals_open: bool,
     /// Over the video, toggled with Up or Down and closed at first: a static
     /// panel left on screen can mark an OLED panel.
-    info: InfoPanel,
+    info: Panel,
     /// The rows of the last frame, for the pointer.
     hits: Hits,
 }
@@ -142,7 +142,7 @@ impl App {
             quality_menu: None,
             signals: None,
             signals_open: false,
-            info: InfoPanel::default(),
+            info: Panel::default(),
             hits: Hits::default(),
         }
     }
@@ -166,7 +166,7 @@ impl App {
     /// Whether a viewing waits for its first frame, the loader turning, or
     /// the signals of a channel are on their way.
     pub fn waiting_for_video(&self) -> bool {
-        self.session.stats().is_some_and(|stats| loader::waiting(&stats)) || self.signals.as_ref().is_some_and(SignalsMenu::asking)
+        self.session.stats().is_some_and(|stats| stats.waiting()) || self.signals.as_ref().is_some_and(SignalsMenu::asking)
     }
 
     pub fn clips(&self) -> &[PathBuf] {

@@ -104,6 +104,8 @@ display_in_english!(State, Failure);
 
 #[derive(Clone, Default, Debug)]
 pub struct Stats {
+    /// Which viewing they are: a new number with each start or resume.
+    pub viewing: u64,
     pub state: State,
     /// File being played, without extension.
     pub name: String,
@@ -111,6 +113,14 @@ pub struct Stats {
     pub live: live::Stats,
     /// The quality asked for, among the heights in `live`.
     pub quality: Quality,
+}
+
+impl Stats {
+    /// Whether the viewing waits for its first frame: it did not end, and
+    /// the decoder shows nothing yet.
+    pub fn waiting(&self) -> bool {
+        self.playback.presented_ms.is_none() && !self.state.ended() && self.state != State::Paused
+    }
 }
 
 /// Where a viewing's thread and the capabilities it runs write.
@@ -133,13 +143,14 @@ impl Shared {
         self.playback.lock().unwrap().presented_ms
     }
 
-    pub fn merge(&self, name: &str, quality: Quality) -> Stats {
+    /// The stats of the viewing numbered `viewing`, named `name`.
+    pub fn merge(&self, viewing: u64, name: &str, quality: Quality) -> Stats {
         let playback = self.playback.lock().unwrap().clone();
         let state = self.ended.lock().unwrap().clone().unwrap_or(match playback.phase {
             Phase::Opening => State::Starting,
             Phase::Playing => State::Playing,
             Phase::Draining => State::Ending,
         });
-        Stats { state, name: name.into(), playback, live: self.live.lock().unwrap().clone(), quality }
+        Stats { viewing, state, name: name.into(), playback, live: self.live.lock().unwrap().clone(), quality }
     }
 }

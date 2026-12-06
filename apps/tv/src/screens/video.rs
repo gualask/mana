@@ -8,7 +8,7 @@ use mana_core::log::log;
 use super::gfx::Renderer;
 use super::quality_menu::QualityMenu;
 use super::text::Text;
-use super::{App, channel_list, loader};
+use super::{App, channel_list, info, loader};
 use crate::platform::keys::Action;
 
 impl App {
@@ -90,10 +90,11 @@ impl App {
     /// quality menu, when open.
     pub(super) fn draw_over_video(&mut self, r: &mut Renderer, t: &mut Text, s: f32, surface: (i32, i32), language: Language) {
         let Some(stats) = self.session.stats() else { return };
-        if loader::waiting(&stats) {
+        self.info.follow(&stats);
+        if stats.waiting() {
             loader::draw(r, s, surface, self.info.watched());
         }
-        self.info.draw(r, t, s, &stats, language);
+        info::draw(&self.info, r, t, s, &stats, language);
         if let Some(menu) = &self.quality_menu
             && !stats.live.heights.is_empty()
         {

@@ -15,6 +15,7 @@ use mana_core::catalog::search::Index;
 use mana_core::catalog::update::{Outcome, Updater};
 use mana_core::language::{Choice, Language};
 use mana_core::look;
+use mana_core::session::info::{Info, Panel};
 use mana_core::session::{Candidates, Program, Session, chosen_at_once};
 use mana_core::source::Selection;
 use rune::{NativeSurface, Pixels, Tx};
@@ -79,6 +80,8 @@ pub struct App {
     /// The signals asked of an event: its channel and the item asked.
     asking: Option<(Channel, Selection, Candidates)>,
     pub session: Session,
+    /// When the information panel shows over the video.
+    pub info: Panel,
     pub volume: Volume,
     /// When the volume last changed.
     volume_changed: Option<Instant>,
@@ -119,6 +122,7 @@ impl App {
             folders: Folders::new(data),
             logos: Logos::new(data),
             asking: None,
+            info: Panel::default(),
             note: Note::None,
             awake: None,
         }
@@ -140,6 +144,9 @@ impl App {
         let mut changed = self.take_list() | self.take_folders() | self.take_signals() | self.logos.take();
         // The volume's bar goes once its time is up.
         changed |= self.volume_changed.take_if(|at| at.elapsed() >= VOLUME_SHOWN).is_some();
+        if let Some(stats) = self.session.stats() {
+            self.info.follow(&stats);
+        }
         if self.rows_shown() {
             let top = self.levels.top();
             self.logos.want(&top.rows, top.focus);
@@ -254,10 +261,12 @@ impl App {
         self.volume_changed.is_some_and(|at| at.elapsed() < VOLUME_SHOWN)
     }
 
-    /// What plays, by name.
-    pub fn playing(&self) -> Option<String> {
-        self.session.stats().map(|stats| stats.name)
+    /// What the information panel says over the video, while it shows.
+    pub fn info(&self) -> Option<Info> {
+        let stats = self.session.stats().filter(|stats| !self.home() && self.info.shown(stats))?;
+        Some(Info::of(&stats, self.info.watched(), self.language))
     }
+
 }
 
 /// The background the screens without a video share, in pixels.
