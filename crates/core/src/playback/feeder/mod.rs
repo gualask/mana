@@ -51,6 +51,12 @@ struct Feeder<'a> {
     silence: Option<Silence>,
     /// Timeline position where the audio fed so far ends.
     audio_end_us: Option<i64>,
+    /// The latest presentation time of the video handed to the decoder
+    /// (µs), on the scale of the displayed position, the last frame's: the
+    /// pictures ahead of the displayed one end there, and so does a file.
+    /// The timeline's position reached is the feeding's, in decode order,
+    /// short of it by the pictures held back to reorder them.
+    video_handed_us: i64,
     /// Where the current stretch of silence started.
     silent_since_us: Option<i64>,
     /// When data last went to the decoder.
@@ -88,6 +94,7 @@ impl<'a> Feeder<'a> {
             last_report: Instant::now(),
             silence: None,
             audio_end_us: None,
+            video_handed_us: 0,
             silent_since_us: None,
             last_push: None,
             paused: None,
@@ -116,6 +123,7 @@ impl<'a> Feeder<'a> {
         if !self.push(schedule, pts_ns, |b, ns| b.feed_video(data, ns))? {
             return Ok(false);
         }
+        self.video_handed_us = self.video_handed_us.max(pts_ns / 1000);
         match silence {
             Some(pts_offset) => self.fill_silence(self.timeline.reached(), pts_offset),
             None => Ok(true),
@@ -174,14 +182,18 @@ impl<'a> Feeder<'a> {
         }
         self.backend.finish();
         let draining = Instant::now();
-        // Nothing shown yet is not the end: a file shorter than the lead is
-        // all fed before its first picture.
-        while self.displayed().is_none_or(|us| us < self.timeline.reached())
-            && draining.elapsed() < DRAIN_TIMEOUT
+        while !self.presented_all() && draining.elapsed() < DRAIN_TIMEOUT
             && !self.stop.load(Ordering::Relaxed)
         {
             std::thread::sleep(MAX_WAIT_SLICE);
         }
+    }
+
+    /// Whether the decoder presented all the pictures it was handed.
+    /// Nothing shown yet is not all: a file shorter than the lead is all
+    /// fed before its first picture.
+    fn presented_all(&mut self) -> bool {
+        self.displayed().is_some_and(|us| us >= self.video_handed_us)
     }
 
     /// Places a source timestamp on the timeline, unwrapped.

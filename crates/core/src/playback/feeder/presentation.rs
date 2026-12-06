@@ -20,7 +20,7 @@ impl Feeder<'_> {
             return;
         }
         let Some(position) = self.displayed() else { return };
-        let ahead = self.timeline.reached() - position;
+        let ahead = self.video_handed_us - position;
         if ahead >= PAUSE_BELOW_US {
             return;
         }

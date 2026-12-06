@@ -56,6 +56,7 @@ struct Api {
     load: unsafe extern "C" fn(*mut c_void, *const c_char, Callback) -> bool,
     play: unsafe extern "C" fn(*mut c_void) -> bool,
     pause: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+    push_eos: unsafe extern "C" fn(*mut c_void) -> bool,
     unload: unsafe extern "C" fn(*mut c_void) -> bool,
     /// Returns `std::string` by value: under the ARM Itanium C++ ABI the
     /// result pointer comes first, then `this`.
@@ -108,6 +109,7 @@ impl Starfish {
                 load: sym!(player, "_ZN17StarfishMediaAPIs4LoadEPKcPFvixS1_E"),
                 play: sym!(player, "_ZN17StarfishMediaAPIs4PlayEv"),
                 pause: player.get(b"_ZN17StarfishMediaAPIs5PauseEv\0").ok().map(|symbol| *symbol),
+                push_eos: sym!(player, "_ZN17StarfishMediaAPIs7pushEOSEv"),
                 unload: sym!(player, "_ZN17StarfishMediaAPIs6UnloadEv"),
                 feed: sym!(player, "_ZN17StarfishMediaAPIs4FeedB5cxx11EPKc"),
                 delete: sym!(player, "_ZdlPv"),
@@ -232,6 +234,15 @@ impl Backend for Starfish {
     fn resume(&mut self) -> bool {
         // SAFETY: same thread as every other call.
         self.playing && unsafe { (self.api.play)(self.this()) }
+    }
+
+    /// The decoder holds back the pictures it reorders until the end of
+    /// the stream is pushed.
+    fn finish(&mut self) {
+        // SAFETY: same thread as every other call.
+        if self.loaded.is_some() && !unsafe { (self.api.push_eos)(self.this()) } {
+            log!("Starfish refused the end of the stream");
+        }
     }
 }
 

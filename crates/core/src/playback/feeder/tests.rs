@@ -40,6 +40,37 @@ fn video_is_stamped_on_the_timeline() {
 }
 
 #[test]
+fn a_file_is_presented_whole_once_its_last_picture_in_presentation_order_is() {
+    run(|feeder, _| {
+        // An I frame presented after a B frame: decode order is not
+        // presentation order.
+        assert!(feeder.feed_video(b"au", 0, Some(0), Some(80_000), None)?);
+        assert!(feeder.backend.pause());
+        assert!(feeder.feed_video(b"au", 0, Some(40_000), Some(160_000), None)?);
+        assert!(feeder.feed_video(b"au", 0, Some(80_000), Some(120_000), None)?);
+        // The first picture shows: the two others are still to come, though
+        // the last one decoded is presented before.
+        assert!(!feeder.presented_all());
+        assert!(feeder.backend.resume());
+        assert!(feeder.presented_all());
+        Ok(())
+    });
+}
+
+#[test]
+fn a_file_whose_sound_goes_on_past_its_last_picture_ends_with_that_picture() {
+    run(|feeder, _| {
+        assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        assert!(feeder.feed_audio(&ADTS, 0, 0, 0)?);
+        assert!(feeder.feed_audio(&ADTS, 0, 21_333, 0)?);
+        // The position is the last picture's: the sound after it does not
+        // hold the end back until the drain gives up.
+        assert!(feeder.presented_all());
+        Ok(())
+    });
+}
+
+#[test]
 fn a_gap_in_the_audio_is_filled_with_silence() {
     let fed = run(|feeder, _| {
         assert!(feeder.feed_audio(&ADTS, 0, 0, 0)?);
