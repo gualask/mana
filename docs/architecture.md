@@ -263,15 +263,18 @@ Constraints found in the trial with Rune:
   the backend pairs each picture with the first frame that drew
   it to measure its way to the screen
   ([screen.rs](../apps/desktop/src/backend/screen.rs)). On a 60 Hz MacBook
-  Air it takes about 30 ms, and up to 66 ms: a window that draws every
-  refresh, as the app's does with 50 fps pictures and its 100 ms timer,
-  stays one or two refreshes behind the one Rune aims a frame at
-  (`FrameEncoded::presents_at`) once a frame was slow
-  ([anomalyco/rune#4098](https://github.com/anomalyco/rune/issues/4098)). Without it, the sound came 70 to 86 ms before the
-  picture in recordings of the window, against 18 to 40 ms with it, a
-  refresh more or less from one recording to the next, most of which is
-  the output's latency the recording leaves out (6 December 2026,
-  `dev/tv/avsync.py`);
+  Air it takes about 32 ms, steady: after a slow frame Rune skips a
+  refresh or two to empty the frames queued for the display, and frames
+  reach it again at the refresh Rune aims them at
+  (`FrameEncoded::presents_at`). Before
+  [anomalyco/rune#4098](https://github.com/anomalyco/rune/issues/4098)
+  was fixed, a window that draws every refresh, as the app's does with
+  50 fps pictures and its 100 ms timer, stayed one or two refreshes
+  behind after a slow frame, up to 66 ms. Without the measure, the sound
+  came 70 to 86 ms before the picture in recordings of the window; with
+  it, 24 ms on the clip and 29 ms on the lab's live stream, within 1 to
+  4 ms, most of which is the output's latency the recording leaves out
+  (7 December 2026, `dev/tv/avsync.py`);
 - Rune's built-in `Player` is of no use: it uses AVFoundation and Media
   Foundation, does not exist on Linux and does not accept Mana's byte stream.
 
