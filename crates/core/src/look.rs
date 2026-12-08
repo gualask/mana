@@ -1,9 +1,11 @@
 //! What the apps' screens share of their look: the background of the
 //! screens without a video, made by `tools/art/background.py` and drawn
-//! stretched over the screen, the green of what is under way and the red
-//! of what went wrong.
+//! stretched over the screen, the green of what is under way, the red
+//! of what went wrong and the loader (loader.rs).
 
 use image::ImageFormat;
+
+pub mod loader;
 
 const BACKGROUND: &[u8] = include_bytes!("look/background.png");
 

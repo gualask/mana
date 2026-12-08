@@ -1,7 +1,8 @@
 //! The window: the home screen while nothing plays, as on the TV, over
 //! the background the TV's screens share, and the settings (setup.rs) or
 //! the search (search.rs) over it while open; else the video over the
-//! whole of it, the list on the left while open, the information at the
+//! whole of it, the loader at the centre until its first frame
+//! (loader.rs), the list on the left while open, the information at the
 //! bottom while it shows (info.rs), the quality menu at the top right
 //! while open (quality.rs) and a note at the top while there is one. Over
 //! either, the signals' menu at the top left while open (signals.rs), and
@@ -22,6 +23,7 @@ use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, oklch, ro
 use crate::app::{App, Focus, Kind, Note, Row};
 
 mod info;
+mod loader;
 mod quality;
 mod search;
 mod setup;
@@ -98,11 +100,15 @@ fn button(app: &App, focus: Focus, label: String) -> El {
     row().px(22.0).py(12.0).radius(10.0).fill(fill).child(text(label).font(NAME).color(tok::theme(true).text).truncate())
 }
 
-/// What plays, with the list over it while open, the information panel
-/// while it shows, the quality menu while open and the note.
+/// What plays, with the loader until its first frame, the list over it
+/// while open, the information panel while it shows, the quality menu
+/// while open and the note.
 fn watching(app: &App) -> El {
     let video = el().key("video").w_full().h_full().native_surface(&app.surface, SurfaceFit::Fit);
     let mut root = el().w_full().h_full().fill(Color::BLACK).child(video);
+    if app.waiting() {
+        root = root.child(loader::loader(app));
+    }
     if app.list_open {
         root = root.child(list(app));
     }
@@ -190,15 +196,17 @@ fn list_row(app: &App, i: usize, with_logos: bool) -> El {
     line.child(names(item, secondary))
 }
 
-/// The row's time when it is an event, its title, and its detail below,
-/// in `secondary` with the time unless the event has started.
+/// The row's time when it is an event, its title, dimmed as on the TV when
+/// the channel cannot be played, and its detail below, in `secondary` with
+/// the time unless the event has started.
 fn names(item: &Row, secondary: Color) -> El {
     let t = tok::theme(true);
     let mut title = row().gap(12.0).items_center();
     if let Some(time) = &item.time {
         title = title.child(text(time.clone()).font(NAME).color(if item.started { started() } else { secondary }));
     }
-    title = title.child(text(item.title.clone()).font(NAME).color(t.text).truncate());
+    let name = if item.channel.play.is_ok() { t.text } else { t.text_secondary };
+    title = title.child(text(item.title.clone()).font(NAME).color(name).truncate());
     // Beside the logo, the names take what the row leaves, cut to it.
     col().shrink().gap(2.0).child(title).child(text(item.detail.clone()).font(DETAIL).color(secondary).truncate())
 }

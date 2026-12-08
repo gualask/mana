@@ -18,7 +18,7 @@ repository is organized. Building and installing on the TV are covered in
 
 ## Desktop app
 
-An alpha of the desktop app plays the list of a URL, its folders and
+A beta of the desktop app plays the list of a URL, its folders and
 signals through the core's session, decoding in software
 ([desktop client](architecture.md#desktop-client)); it needs FFmpeg from
 Homebrew or `MANA_FFMPEG`, and builds only on the desktop:
@@ -99,7 +99,7 @@ what counts: `tools/webos/package.py` stops if the build does not pass its
 ```text
 crates/core/              shared library: viewing session, HLS live streams, playback, catalog; C shim over FFmpeg
 apps/tv/                  TV app (`mana` binary): SDL, renderer, screens, Starfish backend
-apps/desktop/             desktop app, alpha (`mana-desktop`): Rune window, backend decoding in software
+apps/desktop/             desktop app, beta (`mana-desktop`): Rune window, backend decoding in software
 config/examples/          source files of the lab's chains; rejected/: one case per validation rule
 schemas/                  JSON Schema of the source files, for editors
 tools/webos/              build, checks, package and installation for the TV

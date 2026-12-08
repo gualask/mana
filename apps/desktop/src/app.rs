@@ -172,7 +172,8 @@ impl App {
             self.logos.want(&top.rows, top.focus);
         }
         self.keep_awake();
-        tx.wake_after(IDLE);
+        // The loader turns faster than the threads are looked at.
+        tx.wake_after(if self.waiting() { look::loader::REDRAW } else { IDLE });
         self.reveal_focus(tx) || changed || self.session.is_playing()
     }
 
@@ -249,6 +250,11 @@ impl App {
         if matches!(self.note, Note::FolderLoading | Note::FolderFailed(_)) {
             self.note = Note::None;
         }
+    }
+
+    /// Whether a viewing waits for its first frame: the loader turns.
+    pub fn waiting(&self) -> bool {
+        self.session.stats().is_some_and(|stats| stats.waiting())
     }
 
     /// What the information panel says over the video, while it shows.

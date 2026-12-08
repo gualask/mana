@@ -1,4 +1,4 @@
-//! Mana on the desktop, an alpha: the channel list of a URL, its folders
+//! Mana on the desktop, a beta: the channel list of a URL, its folders
 //! and signals, played through the core's viewing session by a backend
 //! that decodes in software (backend/). The list's URL is typed in the
 //! settings, as the phone sends it to the TV, or given with `--list URL`;

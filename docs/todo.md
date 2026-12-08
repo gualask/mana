@@ -2,7 +2,7 @@
 
 ## Next steps
 
-None for now. The desktop app is a beta when its screens do what the TV's do; packages and the mouse come later.
+None for now. The desktop app is a beta, its screens doing what the TV's do; its packages come later.
 
 ## Open questions
 

@@ -30,7 +30,7 @@ use mana_core::session::info::Panel;
 use mana_core::session::quality::Menu;
 use gfx::{Color, IMAGE_SLOTS, Renderer};
 use language::Languages;
-pub use loader::REDRAW as LOADER_REDRAW;
+pub use mana_core::look::loader::REDRAW as LOADER_REDRAW;
 use logos::Logos;
 use mana_core::catalog::folder::Folders;
 use mana_core::catalog::update::Updater;

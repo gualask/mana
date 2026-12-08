@@ -287,7 +287,8 @@ anew, as a live stream cannot wait (a clip starts again)
 During playback the up and down arrows show and hide the information panel,
 which is closed at first and open when viewing starts, until the TV shows
 the first frame and for 5 s after, while the loading indicator spins in the
-center ([loader.rs](../apps/tv/src/screens/loader.rs)): channel, status and
+center, as the core shapes it for the desktop too
+([look/loader.rs](../crates/core/src/look/loader.rs)): channel, status and
 viewing time, video and audio of the section on air and, on live streams
 with several variants, the chosen quality and the heights offered, as the
 core says them and decides when they show, for the desktop too
