@@ -65,7 +65,7 @@ impl App {
 
     /// A key on the home screen: right and left go from the rows to the
     /// buttons and back, as on the TV.
-    fn on_home(&mut self, key: &Key) -> bool {
+    pub(super) fn on_home(&mut self, key: &Key) -> bool {
         self.focus = match (key, self.focus) {
             (Key::Enter, Focus::Search) => {
                 self.open_search();
@@ -110,7 +110,7 @@ impl App {
 
     /// A key in the quality menu: up and down move, Enter plays the
     /// quality focused, Esc, left and right close it, as on the TV.
-    fn on_quality(&mut self, key: &Key) -> bool {
+    pub(super) fn on_quality(&mut self, key: &Key) -> bool {
         let (Some(menu), Some(stats)) = (&mut self.quality_menu, self.session.stats()) else { return false };
         match key {
             Key::Up => menu.step(&stats, -1),
@@ -126,7 +126,7 @@ impl App {
     }
 
     /// Shows the list over the video where it was left.
-    fn open_list(&mut self) {
+    pub(super) fn open_list(&mut self) {
         self.list_open = true;
         self.refresh_folder();
     }
@@ -206,7 +206,7 @@ impl App {
 
     /// OK on the focused row: a folder opens, a channel plays, one whose
     /// source gives several signals opens their menu.
-    fn choose(&mut self) {
+    pub(super) fn choose(&mut self) {
         let level = self.levels.top();
         let Some(row) = level.rows.get(level.focus) else { return };
         let (name, channel) = (row.title.clone(), row.channel.clone());

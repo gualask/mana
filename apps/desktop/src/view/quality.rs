@@ -21,6 +21,8 @@ pub(super) fn quality(app: &App, menu: &Menu, stats: &Stats) -> El {
     let t = tok::theme(true);
     let title = text(text!(app.language, "quality-title")).font(NAME).color(t.text_secondary);
     let mut panel = col().key("quality").w(WIDTH).px(12.0).pt(16.0).pb(12.0).gap(4.0).radius(12.0).fill(Color::BLACK.alpha(0.7));
+    // A click on the panel, not on an option, leaves it open.
+    panel = panel.on_background_press(|_: &mut App| {});
     panel = panel.child(el().px(16.0).pb(6.0).child(title));
     for (i, option) in options.into_iter().enumerate() {
         let focused = i == focus;
@@ -31,7 +33,8 @@ pub(super) fn quality(app: &App, menu: &Menu, stats: &Stats) -> El {
             let in_use = if focused { t.text } else { t.text_secondary };
             line = line.child(text(text!(app.language, "quality-in-use")).font(DETAIL).color(in_use));
         }
-        panel = panel.child(line);
+        let line = line.on_pointer_move(move |app: &mut App, _| app.point_quality(i));
+        panel = panel.child(line.on_background_press(move |app: &mut App| app.press_quality(i)));
     }
     row().pin(None, Some(MARGIN), Some(MARGIN), None).child(panel)
 }

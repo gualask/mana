@@ -3,9 +3,9 @@
 //! (levels.rs) and what the keys do with them (keys.rs); what the threads
 //! bring, the list, a folder's events, the logos (logos.rs); the signals
 //! of a channel, as the core's menu keeps them (signals.rs); the settings
-//! screen (setup.rs); the search (search.rs); the volume (volume.rs); what
-//! plays, through the core's viewing session; and what the status says
-//! (note.rs).
+//! screen (setup.rs); the search (search.rs); the volume (volume.rs);
+//! what the mouse does (pointer.rs); what plays, through the core's
+//! viewing session; and what the status says (note.rs).
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,7 @@ mod keys;
 mod levels;
 mod logos;
 mod note;
+mod pointer;
 mod search;
 pub mod setup;
 mod signals_menu;

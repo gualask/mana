@@ -190,7 +190,7 @@ apps/
       platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
-  desktop/                  # mana-desktop, beta: state (app.rs, with levels, keys, logos, the status's note, the settings, the search, the signals menu and the volume in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the loader, the information panel, the quality menu, the signals menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs and their way to the screen measured in screen.rs, audio, clock)
+  desktop/                  # mana-desktop, beta: state (app.rs, with levels, keys, logos, the status's note, the settings, the search, the signals menu, the volume and the mouse in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the loader, the information panel, the quality menu, the signals menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs and their way to the screen measured in screen.rs, audio, clock)
 ```
 
 `session` exists because two clients, the TV and the automated trials, and

@@ -93,7 +93,7 @@ impl Setup {
     }
 
     /// Gives the focus to `row`: the field takes the keys while it has it.
-    fn point(&mut self, row: Row) {
+    pub(super) fn point(&mut self, row: Row) {
         self.row = row;
         self.address.focused = row == Row::Address;
     }

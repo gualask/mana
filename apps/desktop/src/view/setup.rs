@@ -64,10 +64,11 @@ fn address(app: &App) -> El {
     column
 }
 
-/// The field of the URL, framed in the focus's blue while it has it.
+/// The field of the URL, framed in the focus's blue while it has it,
+/// from the keys or a click.
 fn field(app: &App) -> El {
     let t = tok::theme(true);
-    let focused = app.setup.row == Row::Address;
+    let focused = app.setup.address.focused;
     let input = text_input(&app.setup.address, NAME)
         .key("address")
         .label(text!(app.language, "desktop-settings-address"))
@@ -82,11 +83,12 @@ fn field(app: &App) -> El {
     framed(input, focused)
 }
 
-/// A row Enter acts on, filled as a row of the list when focused; dimmed
-/// while `busy`.
+/// A row Enter or a click acts on, filled as a row of the list when
+/// focused, not while the field has the focus; dimmed while `busy`.
 fn choice_row(app: &App, row: Row, label: String, busy: bool) -> El {
     let t = tok::theme(true);
-    let fill = if app.setup.row == row && !busy { focus_fill() } else { Color::WHITE.alpha(0.08) };
+    let focused = app.setup.row == row && !app.setup.address.focused;
+    let fill = if focused && !busy { focus_fill() } else { Color::WHITE.alpha(0.08) };
     col()
         .w_full()
         .px(22.0)
@@ -94,4 +96,6 @@ fn choice_row(app: &App, row: Row, label: String, busy: bool) -> El {
         .radius(10.0)
         .fill(fill)
         .child(text(label).font(NAME).color(if busy { t.text_secondary } else { t.text }).truncate())
+        .on_pointer_move(move |app: &mut App, _| app.point_setup(row))
+        .on_background_press(move |app: &mut App| app.press_setup(row))
 }

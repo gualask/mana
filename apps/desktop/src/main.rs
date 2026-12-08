@@ -10,7 +10,9 @@
 //! list, where ← → move by a page, and ← opens the signals of what plays,
 //! when its source gives several; Esc goes back a level, closes a menu or
 //! the settings, hides the list, stops the video; Space pauses and resumes
-//! from the live point, + and − change the volume, M mutes it.
+//! from the live point, + and − change the volume, M mutes it. The mouse
+//! gives the focus to what it moves over and a click chooses it, as the
+//! TV's pointer does (app/pointer.rs).
 
 mod app;
 mod awake;

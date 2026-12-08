@@ -44,7 +44,14 @@ with the window full screen, which F enters and leaves, it leaves full
 screen instead of stopping the video. «Search» finds what
 the TV's finds as the text typed in its field grows, its results a level
 of rows over those open: Enter plays one, the search stays under what it
-played, and Esc closes it.
+played, and Esc closes it. The mouse does what the TV's pointer does: what
+it moves over, a row, a button, a row of the settings or an option of a
+menu, takes the focus, and a click chooses it as Enter does; a click on
+the video opens the list, or closes the list or the menu open over it. The
+focus follows the pointer only as it moves, so the rows scrolling under a
+pointer at rest leave it where the arrows put it; a row of the settings
+does not take it from the field while one types there
+([pointer.rs](../apps/desktop/src/app/pointer.rs)).
 
 ### Rune
 

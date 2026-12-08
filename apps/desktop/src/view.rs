@@ -97,7 +97,8 @@ fn screen(app: &App, page: El) -> El {
 /// A button at the top of the home screen, filled as a row when focused.
 fn button(app: &App, focus: Focus, label: String) -> El {
     let fill = if app.focus == focus { focus_fill() } else { Color::WHITE.alpha(0.08) };
-    row().px(22.0).py(12.0).radius(10.0).fill(fill).child(text(label).font(NAME).color(tok::theme(true).text).truncate())
+    let button = row().px(22.0).py(12.0).radius(10.0).fill(fill).child(text(label).font(NAME).color(tok::theme(true).text).truncate());
+    button.on_pointer_move(move |app: &mut App, _| app.point_button(focus)).on_background_press(move |app: &mut App| app.press_button(focus))
 }
 
 /// What plays, with the loader until its first frame, the list over it
@@ -105,6 +106,7 @@ fn button(app: &App, focus: Focus, label: String) -> El {
 /// while open and the note.
 fn watching(app: &App) -> El {
     let video = el().key("video").w_full().h_full().native_surface(&app.surface, SurfaceFit::Fit);
+    let video = video.on_background_press(|app: &mut App| app.press_video());
     let mut root = el().w_full().h_full().fill(Color::BLACK).child(video);
     if app.waiting() {
         root = root.child(loader::loader(app));
@@ -158,6 +160,7 @@ fn list(app: &App) -> El {
         .pb(16.0)
         .gap(8.0)
         .fill(oklch(0.17, 0.02, 265.0).alpha(0.9))
+        .on_background_press(|_: &mut App| {})
         .child(heading)
         .child(scroll)
         .child(hint)
@@ -193,7 +196,8 @@ fn list_row(app: &App, i: usize, with_logos: bool) -> El {
     if with_logos {
         line = line.child(logo(app, item));
     }
-    line.child(names(item, secondary))
+    let line = line.child(names(item, secondary)).on_pointer_move(move |app: &mut App, _| app.point_row(i));
+    line.on_background_press(move |app: &mut App| app.press_row(i))
 }
 
 /// The row's time when it is an event, its title, dimmed as on the TV when
