@@ -100,6 +100,9 @@ pub struct App {
     pub note: Note,
     /// The display kept awake while a video plays.
     awake: Option<Awake>,
+    /// When the pointer last moved over the video: full screen, it hides
+    /// once it rests (pointer.rs).
+    pointer_moved: Instant,
     /// Whether the window is full screen, as the view last saw it: Rune
     /// tells it to the view, which runs again when it changes, and not to
     /// the keys.
@@ -145,6 +148,7 @@ impl App {
             quality_menu: None,
             note: Note::None,
             awake: None,
+            pointer_moved: Instant::now(),
             full_screen: Cell::new(false),
         }
     }

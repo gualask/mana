@@ -50,7 +50,8 @@ menu, takes the focus, and a click chooses it as Enter does; a click on
 the video opens the list, or closes the list or the menu open over it. The
 focus follows the pointer only as it moves, so the rows scrolling under a
 pointer at rest leave it where the arrows put it; a row of the settings
-does not take it from the field while one types there
+does not take it from the field while one types there. Over a full-screen
+video the pointer hides after 5 s at rest and shows again as it moves
 ([pointer.rs](../apps/desktop/src/app/pointer.rs)).
 
 ### Rune

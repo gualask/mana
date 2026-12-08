@@ -18,7 +18,7 @@ use mana_core::catalog::logos::{BOX, Placeholder};
 use mana_core::look;
 use mana_core::text;
 use rune::tok::{self, TextStyle};
-use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, oklch, row, text};
+use rune::{Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, oklch, row, text};
 
 use crate::app::{App, Focus, Kind, Note, Row};
 
@@ -103,11 +103,15 @@ fn button(app: &App, focus: Focus, label: String) -> El {
 
 /// What plays, with the loader until its first frame, the list over it
 /// while open, the information panel while it shows, the quality menu
-/// while open and the note.
+/// while open and the note; the pointer hidden while it rests full screen.
 fn watching(app: &App) -> El {
     let video = el().key("video").w_full().h_full().native_surface(&app.surface, SurfaceFit::Fit);
     let video = video.on_background_press(|app: &mut App| app.press_video());
     let mut root = el().w_full().h_full().fill(Color::BLACK).child(video);
+    root = root.on_pointer_move_local(|app: &mut App, _, tx| app.pointer_moved(tx));
+    if app.pointer_hidden() {
+        root = root.cursor(Cursor::Hidden);
+    }
     if app.waiting() {
         root = root.child(loader::loader(app));
     }

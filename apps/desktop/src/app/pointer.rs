@@ -6,12 +6,19 @@
 //! pointer only as it moves: Rune reports no move when the rows scroll
 //! under a pointer at rest, so the arrows keep the focus they give, as on
 //! the TV after an arrow key. The settings' rows leave the focus to their
-//! field while it has it, so that what is typed goes on going there.
+//! field while it has it, so that what is typed goes on going there. Over
+//! a full-screen video the pointer hides once it rests, as video players
+//! hide it, and shows again as it moves.
 
-use rune::Key;
+use std::time::{Duration, Instant};
+
+use rune::{Key, Tx};
 
 use super::setup::Row;
 use super::{App, Focus};
+
+/// How long the pointer rests over a full-screen video before it hides.
+const POINTER_HIDES: Duration = Duration::from_secs(5);
 
 impl App {
     /// The pointer moved over row `i` of the level shown: it takes the
@@ -86,6 +93,24 @@ impl App {
     pub fn press_signal(&mut self, i: usize) {
         self.point_signal(i);
         self.on_signals(&Key::Enter);
+    }
+
+    /// The pointer moved over the video: it shows again if it was hidden.
+    /// While it shows, its moves change nothing the view draws, so they
+    /// draw nothing.
+    pub fn pointer_moved(&mut self, tx: &mut Tx) {
+        let hidden = self.pointer_hidden();
+        self.pointer_moved = Instant::now();
+        if !hidden {
+            tx.live_only();
+        }
+    }
+
+    /// Whether the pointer hides: over a full-screen video, at rest for a
+    /// while. The view sees it go at its next drawing: a video playing
+    /// draws it at every look at the threads.
+    pub fn pointer_hidden(&self) -> bool {
+        self.full_screen.get() && self.pointer_moved.elapsed() >= POINTER_HIDES
     }
 
     /// A click on the video, outside what shows over it: closes the menu
