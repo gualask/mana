@@ -10,12 +10,15 @@ use super::{Feeder, MAX_WAIT_SLICE, show_formats};
 use crate::log::log;
 use crate::playback::demux::{Formats, Packet};
 use crate::playback::reader::{Demuxed, Reader};
-use crate::playback::{Error, OpenBackend, Phase, Settings, Stats};
+use crate::playback::{Error, OpenBackend, Phase, Stats};
 
 /// Nothing to feed for this long: a live source is opened again from the
 /// live edge, as a TV tunes in again after losing the signal, rather than
 /// going on as far behind the live edge as the gap lasted.
 const RETUNE_AFTER: Duration = Duration::from_secs(10);
+/// Added to the audio's presentation times only, to correct lip sync, in
+/// µs.
+const AUDIO_OFFSET_US: i64 = 0;
 
 /// How playing one opening of a source ended.
 pub enum Ended {
@@ -26,18 +29,10 @@ pub enum Ended {
 }
 
 /// Plays what `reader` reads until the end, a stop or, live, a retune.
-pub fn play(
-    reader: &Reader,
-    live: bool,
-    open: &OpenBackend,
-    settings: &Settings,
-    stop: &AtomicBool,
-    stats: &Mutex<Stats>,
-) -> Result<Ended, Error> {
+pub fn play(reader: &Reader, live: bool, open: &OpenBackend, stop: &AtomicBool, stats: &Mutex<Stats>) -> Result<Ended, Error> {
     let (first, description) = &reader.formats;
     log!("source: {description}");
-    let mut playing = Playing::start(Load { open, settings, stop, stats }, *first, reader.without_audio)?;
-    let mut freeze_test = FreezeTest::new(settings);
+    let mut playing = Playing::start(Load { open, stop, stats }, *first, reader.without_audio)?;
     loop {
         if stop.load(Ordering::Relaxed) {
             return Ok(Ended::Done);
@@ -46,7 +41,6 @@ pub fn play(
             playing.feeder.pause_if_running_dry();
             continue;
         };
-        freeze_test.run(&mut playing.feeder);
         if let Some(idle) = starved(&playing.feeder, live) {
             return Ok(Ended::Retune(idle));
         }
@@ -73,7 +67,6 @@ fn starved(feeder: &Feeder, live: bool) -> Option<Duration> {
 /// What loading a decoder needs.
 struct Load<'a> {
     open: &'a OpenBackend,
-    settings: &'a Settings,
     stop: &'a AtomicBool,
     stats: &'a Mutex<Stats>,
 }
@@ -86,14 +79,12 @@ struct Playing<'a> {
     feeder: Feeder<'a>,
     formats: Formats,
     without_audio: bool,
-    audio_offset: i64,
 }
 
 impl<'a> Playing<'a> {
     fn start(load: Load<'a>, formats: Formats, without_audio: bool) -> Result<Self, Error> {
-        let feeder = Feeder::start(load.open, load.settings, load.stop, load.stats, formats)?;
-        let audio_offset = load.settings.audio_offset_ms * 1000;
-        Ok(Self { load, feeder, formats, without_audio, audio_offset })
+        let feeder = Feeder::start(load.open, load.stop, load.stats, formats)?;
+        Ok(Self { load, feeder, formats, without_audio })
     }
 
     /// Feeds `packet`; how the opening ended, when it did.
@@ -102,11 +93,11 @@ impl<'a> Playing<'a> {
         let fed = match packet {
             Packet::Video { data, pts_us, dts_us, section, .. } => {
                 // The decoder has an audio track: keep it fed alongside the video.
-                let silence = (audio && self.without_audio).then_some(self.audio_offset);
+                let silence = (audio && self.without_audio).then_some(AUDIO_OFFSET_US);
                 self.feeder.feed_video(&data, section, dts_us, pts_us, silence)?
             }
             Packet::Audio { data, pts_us: Some(pts), section } if audio => {
-                self.feeder.feed_audio(&data, section, pts, self.audio_offset)?
+                self.feeder.feed_audio(&data, section, pts, AUDIO_OFFSET_US)?
             }
             Packet::Audio { .. } => true,
             Packet::Eof => {
@@ -144,26 +135,5 @@ impl<'a> Playing<'a> {
         let offset_us = self.feeder.timeline.continue_after_loop();
         log!("restarted from the beginning, offset {} ms", offset_us / 1000);
         None
-    }
-}
-
-/// The freeze test (`freeze_test_s`): the decoder paused once, that long
-/// after the opening.
-struct FreezeTest {
-    due: Option<Instant>,
-}
-
-impl FreezeTest {
-    fn new(settings: &Settings) -> Self {
-        let due = (settings.freeze_test_s > 0).then(|| Instant::now() + Duration::from_secs(settings.freeze_test_s));
-        Self { due }
-    }
-
-    fn run(&mut self, feeder: &mut Feeder) {
-        if self.due.is_none_or(|due| Instant::now() < due) {
-            return;
-        }
-        self.due = None;
-        log!("test: decoder paused, {}", if feeder.backend.pause() { "accepted" } else { "refused" });
     }
 }

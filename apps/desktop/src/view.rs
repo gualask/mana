@@ -20,7 +20,7 @@ use mana_core::text;
 use rune::tok::{self, TextStyle};
 use rune::{Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, oklch, row, text};
 
-use crate::app::{App, Focus, Kind, Note, Row};
+use crate::app::{App, Focus, Kind, Row};
 
 mod info;
 mod loader;
@@ -262,16 +262,14 @@ fn logo(app: &App, item: &Row) -> El {
     frame.fill(oklch(0.29, 0.03, 265.0)).center().child(mark)
 }
 
-/// The note over the video while there is one: a folder or a channel that
-/// does not open. What plays and its state are the
-/// information panel's.
+/// The note over the video while there is one: a channel that does not
+/// open, or the open folder's status while the list shows. What plays and
+/// its state are the information panel's.
 fn note(app: &App) -> Option<El> {
-    if matches!(app.note, Note::None) {
-        return None;
-    }
+    let status = app.status_over_video()?;
     // As wide as its text, at most what the list leaves of the window,
     // where it wraps.
     let panel = col().key("note").shrink().px(14.0).py(10.0).radius(10.0).fill(Color::BLACK.alpha(0.6));
-    let panel = panel.child(text(app.status()?).font(DETAIL).color(tok::theme(true).text).wrap());
+    let panel = panel.child(text(status).font(DETAIL).color(tok::theme(true).text).wrap());
     Some(row().pin(Some(beside_list(app) + 24.0), Some(24.0), Some(24.0), None).child(panel))
 }

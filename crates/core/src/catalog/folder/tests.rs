@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::catalog::list::{self, Entry};
 use crate::catalog::update::tests::{answer, data_dir, serve, with_catalogue};
+use crate::language::Language::English;
 use crate::source::run::Outcome;
 
 const EVENTS: &str = r#"[
@@ -86,4 +87,36 @@ fn a_source_that_fails_says_why_and_leaves_the_copy() {
     let failure = answered(&mut folders).outcome.unwrap_err();
     assert_eq!((failure.outcome, failure.at.as_str()), (Outcome::NetworkError, "catalogue.page"));
     assert_eq!(names(&folders.open(&folder).unwrap()), ["Early", "Late"]);
+}
+
+#[test]
+fn a_folder_says_why_its_source_failed_until_it_answers_again() {
+    let (address, answers) = serve();
+    answer(&answers, "/events.json", 503, "");
+    let (dir, folder) = (data_dir("folder-status"), folder(&address));
+    let mut folders = Folders::new(&dir);
+    let status = |folders: &Folders, empty| folders.status("events", empty, English);
+    folders.open(&folder);
+    assert_eq!(status(&folders, true).as_deref(), Some("Looking for the events…"));
+    answered(&mut folders);
+    let unavailable = status(&folders, true).unwrap();
+    assert!(unavailable.starts_with("Events unavailable: "), "{unavailable}");
+    // Opened again within AGE: the failure, without asking.
+    folders.open(&folder);
+    assert!(!folders.asking("events"));
+    assert_eq!(status(&folders, true), Some(unavailable));
+    answer(&answers, "/events.json", 200, EVENTS);
+    folders.age = Duration::ZERO;
+    folders.refresh(&folder);
+    answered(&mut folders).outcome.unwrap();
+    assert_eq!(status(&folders, false), None);
+    answer(&answers, "/events.json", 503, "");
+    folders.refresh(&folder);
+    answered(&mut folders);
+    let saved = status(&folders, false).unwrap();
+    assert!(saved.starts_with("Events of the saved copy: "), "{saved}");
+    answer(&answers, "/events.json", 200, "[]");
+    folders.refresh(&folder);
+    answered(&mut folders).outcome.unwrap();
+    assert_eq!(status(&folders, true).as_deref(), Some("No events now"));
 }

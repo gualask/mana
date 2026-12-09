@@ -26,6 +26,8 @@ impl App {
                     Err(reason) => self.channels.notice(reason),
                 }
             }
+            // Up a level, as on the home screen, then the list hides.
+            Action::Back if self.folder.is_some() => self.close_folder(),
             Action::Back => self.channels_open = false,
         }
     }

@@ -153,7 +153,7 @@ mod tests {
     fn a_file_ends_once_its_last_pictures_are_shown_not_at_the_drain_timeout() {
         let path = clip(1);
         let mut session = Session::new(open(NativeSurface::new(), Screen::new(NativeSurface::new()), Volume::default()));
-        let settings = Settings { loop_playback: false, ..Settings::default() };
+        let settings = Settings { loop_playback: false };
         let started = Instant::now();
         session.play("clip".into(), Program::Path(path.clone()), settings).unwrap();
         let ended = |session: &Session| session.stats().is_some_and(|stats| stats.state.ended());

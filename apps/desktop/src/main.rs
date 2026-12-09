@@ -1,8 +1,9 @@
 //! Mana on the desktop, a beta: the channel list of a URL, its folders
 //! and signals, played through the core's viewing session by a backend
 //! that decodes in software (backend/). The list's URL is typed in the
-//! settings, as the phone sends it to the TV, or given with `--list URL`;
-//! either is kept for the next starts.
+//! settings, as the phone sends it to the TV, and kept for the next
+//! starts; one given with `--list URL` wins for that start only, as
+//! `list =` in the TV's settings file.
 //!
 //! It opens on a home screen, as the TV does. Keys: ↑ ↓ move by a row,
 //! Page Up and Page Down by a page, → and ← go to «Search» and «Settings»

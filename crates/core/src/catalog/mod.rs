@@ -41,8 +41,19 @@ pub enum Play {
     Stream(Playable),
     /// An item of a source, which the session resolves when it opens.
     Source(Selection),
+    /// An item of a source that gives several signals: the viewer chooses
+    /// one (`session::signals`), and the session resolves it.
+    Signals(Selection),
     /// The catalogue of a source, read when the viewer opens it.
     Folder(Folder),
+}
+
+impl Play {
+    /// What an item of a source plays: itself, or the signal the viewer
+    /// chooses when the source gives several (its `sources` flow).
+    pub fn item(selection: Selection) -> Self {
+        if selection.source.sources.is_some() { Self::Signals(selection) } else { Self::Source(selection) }
+    }
 }
 
 /// A source whose catalogue's items are the channels of a folder of the

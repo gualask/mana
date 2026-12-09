@@ -1,9 +1,11 @@
 //! Channel logos as thumbnails, loaded off the interface's thread: each
 //! downloaded once for its URL, decoded and scaled to THUMBNAIL, kept on
 //! disk and read from there at the next starts without asking its server
-//! again (a logo that changes comes with a new URL). Only logos still
+//! again (cache.rs; a logo that changes comes with a new URL). Only logos still
 //! wanted are loaded, in the order asked for (visible rows first), each once
 //! however many channels share it. How a logo is drawn is each app's.
+
+mod cache;
 
 use std::collections::{HashSet, VecDeque};
 use std::io::Cursor;
@@ -12,11 +14,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use image::{ImageFormat, ImageReader, Limits, RgbaImage};
+use image::{ImageReader, Limits};
 use url::Url;
 
 use super::Channel;
-use crate::log::{debug, log};
+use crate::log::log;
 use crate::net::{self, Client};
 
 /// The largest thumbnail, in pixels: a logo's cell on the TV.
@@ -35,11 +37,6 @@ const MAX_DECODE_BYTES: u64 = 32 * 1024 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(8);
 /// Failures logged before only counting them.
 const LOGGED_FAILURES: u64 = 5;
-/// The folder of the thumbnails kept, in the data directory.
-const CACHE: &str = "logos";
-/// Past this size at start the folder is emptied, and fills again with the
-/// logos drawn: about a thousand thumbnails.
-const MAX_CACHE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// What a logo's box shows while the channel has none, or it has not come:
 /// a folder's mark, or the channel's initial.
@@ -80,8 +77,7 @@ pub struct Loader {
 impl Loader {
     /// Starts the WORKERS threads, with the thumbnails kept in `data_dir`.
     pub fn start(data_dir: &Path) -> Self {
-        let cache = data_dir.join(CACHE);
-        trim(&cache);
+        let cache = cache::open(data_dir);
         let queue = Arc::new((Mutex::new(Queue::default()), Condvar::new()));
         let (sender, results) = channel();
         spawn_workers(&queue, &sender, &cache);
@@ -122,24 +118,6 @@ impl Loader {
             }
         }
         Some((url, result))
-    }
-}
-
-/// Empties `cache` once it passes MAX_CACHE_BYTES, and makes sure it exists.
-fn trim(cache: &Path) {
-    let size: u64 = std::fs::read_dir(cache)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.metadata().ok())
-        .map(|metadata| metadata.len())
-        .sum();
-    if size > MAX_CACHE_BYTES {
-        log!("logos: {} MB kept on disk, emptied", size / 1024 / 1024);
-        let _ = std::fs::remove_dir_all(cache);
-    }
-    if let Err(error) = std::fs::create_dir_all(cache) {
-        log!("logos: {} not created: {error}", cache.display());
     }
 }
 
@@ -201,28 +179,13 @@ fn load(client: &Client, cache: &Path, url: &str) -> Result<Logo, String> {
     if !url.starts_with("http") {
         return decode(&std::fs::read(url).map_err(|e| e.to_string())?);
     }
-    let kept = cache.join(super::url_file_name(url, ".png"));
-    if let Some(logo) = std::fs::read(&kept).ok().and_then(|bytes| decode(&bytes).ok()) {
+    if let Some(logo) = cache::read(cache, url).and_then(|bytes| decode(&bytes).ok()) {
         return Ok(logo);
     }
     let bytes = client.get_small(&Url::parse(url).map_err(|e| e.to_string())?, MAX_LOGO_BYTES, FETCH_TIMEOUT);
     let logo = decode(&bytes.map_err(|e| e.to_string())?)?;
-    keep(&kept, &logo);
+    cache::keep(cache, url, &logo);
     Ok(logo)
-}
-
-/// Saves `logo` as a PNG at `path`, whole or not at all
-/// (`files::write_whole`): a start reads only thumbnails written to the end.
-fn keep(path: &Path, logo: &Logo) {
-    let Some(image) = RgbaImage::from_raw(logo.w, logo.h, logo.rgba.clone()) else { return };
-    let mut png = Cursor::new(Vec::new());
-    let saved = image
-        .write_to(&mut png, ImageFormat::Png)
-        .map_err(|e| e.to_string())
-        .and_then(|()| crate::files::write_whole(path, png.get_ref()).map_err(|e| e.to_string()));
-    if let Err(error) = saved {
-        debug!("logos: {} not kept: {error}", path.display());
-    }
 }
 
 /// Decodes the logo and scales it to THUMBNAIL, keeping its shape; one

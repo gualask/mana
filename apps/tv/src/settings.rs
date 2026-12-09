@@ -1,17 +1,14 @@
 //! The TV's settings files: `key = value` lines, changed over SSH without
 //! reinstalling. Those kept in the data directory, then those of the tests
-//! in /tmp, which override them. Playback tunables are read again at each
-//! playback, the rest when the app starts.
+//! in /tmp, which override them; read when the app starts.
 
 use std::path::{Path, PathBuf};
 
 use mana_core::catalog::update::list_url;
 use mana_core::log::log;
-use mana_core::playback;
 use mana_core::session::Quality;
 use url::Url;
 
-use crate::autotest;
 use crate::platform::DATA_DIR;
 
 /// The settings kept across power-offs, in DATA_DIR.
@@ -24,8 +21,7 @@ pub const LIST_KEY: &str = "list";
 /// What the settings file sets.
 #[derive(Default)]
 pub struct Loaded {
-    pub playback: playback::Settings,
-    pub tests: autotest::Options,
+    pub tests: Tests,
     /// The quality of live streams with variants when the app starts
     /// (`quality = auto` or the lines, as `720`), then changed by the menu.
     pub quality: Quality,
@@ -41,6 +37,24 @@ pub struct Loaded {
     pub debug: bool,
 }
 
+/// The tests the settings file asks for.
+#[derive(Clone, Debug)]
+pub struct Tests {
+    /// Channel changes between the `.stream` files (0: off) and time on
+    /// each channel.
+    pub zap_count: u32,
+    pub zap_interval_ms: u64,
+    /// Scrolls the channel list over the video and logs frame times, CPU
+    /// and memory.
+    pub ui_test: bool,
+}
+
+impl Default for Tests {
+    fn default() -> Self {
+        Self { zap_count: 0, zap_interval_ms: 8000, ui_test: false }
+    }
+}
+
 /// The settings of both files, those of the tests last.
 pub fn load() -> Loaded {
     let mut loaded = Loaded::default();
@@ -53,15 +67,11 @@ pub fn load() -> Loaded {
 /// `for_tests`; other lines are logged.
 fn read(path: &Path, loaded: &mut Loaded, for_tests: bool) {
     let Ok(text) = std::fs::read_to_string(path) else { return };
-    let Loaded { playback, tests, quality, list, locale, debug } = loaded;
+    let Loaded { tests, quality, list, locale, debug } = loaded;
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let Some((key, value)) = line.split_once('=') else { continue };
         let (key, value) = (key.trim(), value.trim());
         let applied = match key {
-            "lead_ms" => value.parse().ok().map(|v| playback.lead_ms = v),
-            "audio_offset_ms" => value.parse().ok().map(|v| playback.audio_offset_ms = v),
-            "loop" => value.parse().ok().map(|v| playback.loop_playback = v),
-            "freeze_test_s" => value.parse().ok().map(|v| playback.freeze_test_s = v),
             "zap_count" => value.parse().ok().map(|v| tests.zap_count = v),
             "zap_interval_ms" => value.parse().ok().map(|v| tests.zap_interval_ms = v),
             "ui_test" => value.parse().ok().map(|v| tests.ui_test = v),

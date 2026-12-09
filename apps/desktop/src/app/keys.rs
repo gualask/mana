@@ -214,7 +214,7 @@ impl App {
             Err(error) => self.note = Note::Unplayable { channel: Box::new(channel), error },
             Ok(Play::Folder(folder)) => self.open_folder(channel, &folder),
             Ok(Play::Stream(playable)) => self.play(name, Program::Live(playable)),
-            Ok(Play::Source(selection)) if selection.source.sources.is_some() => self.open_signals(name, selection),
+            Ok(Play::Signals(selection)) => self.open_signals(name, selection),
             Ok(Play::Source(selection)) => self.play(name, Program::Source(selection)),
         }
     }
@@ -223,7 +223,7 @@ impl App {
     fn open_folder(&mut self, channel: Channel, folder: &Folder) {
         let copy = self.folders.open(folder);
         let rows = copy.as_deref().map(|channels| rows(channels, &folder.name, self.language)).unwrap_or_default();
-        self.note = if rows.is_empty() { Note::FolderLoading } else { Note::None };
+        self.note = Note::None;
         self.levels.open(Level { kind: Kind::Folder(Box::new(channel)), rows, focus: 0 });
         self.version += 1;
     }

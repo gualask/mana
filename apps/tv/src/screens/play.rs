@@ -4,11 +4,10 @@
 
 use mana_core::catalog::{Channel, ChannelError, Play};
 use mana_core::language::{Language, Localized};
-use mana_core::session::{Failure, Program};
+use mana_core::playback::Settings;
+use mana_core::session::{Failure, Program, signals};
 
 use super::App;
-use mana_core::session::signals;
-use crate::settings;
 
 /// What the home screen says went wrong, kept as it happened: it reads in
 /// the language of each frame.
@@ -67,8 +66,8 @@ impl App {
                 return Ok(());
             }
             Play::Stream(playable) => Program::Live(playable),
-            // Several signals: the viewer chooses one, what plays goes on.
-            Play::Source(selection) if selection.source.sources.is_some() => {
+            // The viewer chooses a signal, what plays goes on.
+            Play::Signals(selection) => {
                 self.signals = Some(signals::Menu::ask(name, selection));
                 self.signals_open = true;
                 return Ok(());
@@ -98,6 +97,6 @@ impl App {
         self.setup = None;
         self.signals = None;
         self.signals_open = false;
-        self.message = self.session.play(name, program, settings::load().playback).err().map(Message::NotStarted);
+        self.message = self.session.play(name, program, Settings::default()).err().map(Message::NotStarted);
     }
 }

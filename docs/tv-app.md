@@ -87,9 +87,6 @@ Settings live in `/media/developer/mana/mana.conf`, which persists, and in
 
 - `list`: the URL of the channel list, which takes precedence over the one
   chosen from the phone;
-- `lead_ms` (1500), `audio_offset_ms` (0), `loop` (`true`): how far data
-  runs ahead of the displayed frame, the audio offset and whether local
-  clips loop;
 - `quality`: the starting quality of live streams with several variants,
   `auto` or the lines, such as `720`;
 - `debug = true`: the full log;
@@ -98,16 +95,14 @@ Settings live in `/media/developer/mana/mana.conf`, which persists, and in
 - `ui_test`: the interface test, automatic scrolling of the channel list,
   then 10 s with the list open and no keys pressed, with frame times, CPU and
   memory in the log;
-- `freeze_test_s`: the stalled pipeline test, paused after that many seconds
-  of each opening;
 - `locale`, only in `/tmp/mana.conf`: the TV's locale code (`it-IT`) without
   asking the TV; empty, a TV whose language cannot be read.
 
 The home screen shows the channels of the list, then clips and `.stream`
 files; during playback OK opens the same channels over the video. OK on a
 folder (a row marked `›`) shows its events in place of the channels on
-both, until Back on the home screen
-([channel list](channel-list.md#format)). «Search», right of the rows,
+both, until Back, which over the video then hides the channels
+([channel list](channel-list.md#format)). Local clips loop. «Search», right of the rows,
 opens an on-screen keyboard: as the text grows it finds, without asking
 the network, the list's channels and the events of the folders' saved
 copies whose name or group holds every word typed, regardless of case and

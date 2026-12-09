@@ -5,9 +5,7 @@
 
 use mana_core::catalog::folder::Update;
 use mana_core::catalog::{Channel, Folder, Play};
-use mana_core::language::{Language, Localized};
-use mana_core::source::run::Failure;
-use mana_core::text;
+use mana_core::language::Language;
 
 use super::App;
 use super::channel_list::ChannelList;
@@ -17,8 +15,6 @@ pub(super) struct OpenFolder {
     pub folder: Folder,
     /// The list's channels, shown again when the folder closes.
     list: Vec<Channel>,
-    /// Why the source did not answer, the last time it was asked.
-    failure: Option<Failure>,
 }
 
 impl App {
@@ -28,7 +24,7 @@ impl App {
     pub(super) fn open_folder(&mut self, folder: Folder) {
         let copy = self.folders.open(&folder).unwrap_or_default();
         let list = std::mem::replace(&mut self.channels, ChannelList::folder(&folder.source.name, copy));
-        self.folder = Some(OpenFolder { folder, list: list.into_channels(), failure: None });
+        self.folder = Some(OpenFolder { folder, list: list.into_channels() });
         self.focus = 0;
         self.home_first = 0;
     }
@@ -57,19 +53,13 @@ impl App {
     }
 
     /// Takes the answers of the sources: the open folder's events replace
-    /// those shown, the focus kept on the same event.
+    /// those shown, the focus kept on the same event; a failure is the
+    /// status's (`folder_status`).
     pub(super) fn take_catalogues(&mut self) {
         while let Some(Update { name, outcome }) = self.folders.poll() {
-            let Some(open) = &mut self.folder else { continue };
-            if open.folder.name != name {
-                continue;
-            }
-            match outcome {
-                Ok(channels) => {
-                    open.failure = None;
-                    self.focus = self.channels.replace(channels, self.focus).unwrap_or(0);
-                }
-                Err(failure) => open.failure = Some(failure),
+            let Some(open) = &self.folder else { continue };
+            if let (true, Ok(channels)) = (open.folder.name == name, outcome) {
+                self.focus = self.channels.replace(channels, self.focus).unwrap_or(0);
             }
         }
     }
@@ -87,19 +77,10 @@ impl App {
         self.folder.as_ref().map(|open| open.folder.source.name.as_str())
     }
 
-    /// What the screens say about the open folder: its source being asked
-    /// while there are no events, why it did not answer, or that it has no
-    /// events now.
+    /// What the screens say about the open folder (`Folders::status`).
     pub(super) fn folder_status(&self, language: Language) -> Option<String> {
         let open = self.folder.as_ref()?;
-        let (empty, asking) = (self.channels.len() == 0, self.folders.asking(&open.folder.name));
-        match &open.failure {
-            _ if empty && asking => Some(text!(language, "folder-loading")),
-            Some(failure) if empty => Some(text!(language, "folder-unavailable", reason = failure.text(language))),
-            Some(failure) => Some(text!(language, "folder-saved", reason = failure.text(language))),
-            None if empty => Some(text!(language, "folder-empty")),
-            None => None,
-        }
+        self.folders.status(&open.folder.name, self.channels.len() == 0, language)
     }
 }
 

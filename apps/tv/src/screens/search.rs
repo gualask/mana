@@ -160,7 +160,7 @@ impl Search {
             let title: String = channel.title(language).chars().take(TITLE_CHARACTERS).collect();
             let colour = if channel.play.is_ok() { TEXT } else { MUTED };
             at += t.draw(r, at, top + 12.0 * s, 30.0 * s, colour, &title);
-            if let Ok(Play::Source(selection)) = &channel.play {
+            if let Ok(Play::Source(selection) | Play::Signals(selection)) = &channel.play {
                 t.draw(r, at + 16.0 * s, top + 16.0 * s, 24.0 * s, MUTED, &selection.source.name);
             }
         }

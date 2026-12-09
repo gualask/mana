@@ -107,7 +107,7 @@ The split of the recipes and a synthetic example are described in the
 | `live` | The stream to play at a known URL (`Playable`: a `.stream` file, a channel's URL, a source's resolution), HLS client; where each media segment is downloaded, through the `SegmentUrl` port the session fills from the source, asked once per segment, the listed URL when it gives none; reports interruptions without deciding | Stream protocols and formats |
 | `source` | Source files: their contract, the vocabulary of their steps and the checks before use; the engine that runs them, with its limits and outcomes, the network given by the caller, none for the `segment` flow | Providers, written as data |
 | `playback` | Demux with FFmpeg, timeline, pacing on the presented frame, silence; `Backend` and `Input` ports | Media formats and each client's decoders |
-| `catalog` | Channel lists as models for the UI, each channel with the source to play or the reason why it cannot be played; saved copy and update of the list from a URL, with queued downloads and the URL chosen by the user, accepted only if the list is valid TOML; logo thumbnails, downloaded once and kept on disk; device identifier | List formats and their lifecycle |
+| `catalog` | Channel lists as models for the UI, each channel with the source to play, or the item whose signal the viewer chooses (`Play::Signals`), or the reason why it cannot be played; the folders of the sources' catalogues, with each one's last failure and what the screens say of it (`Folders::status`); saved copy and update of the list from a URL, with queued downloads and the URL chosen by the user, accepted only if the list is valid TOML; logo thumbnails, downloaded once and kept on disk; device identifier | List formats and their lifecycle |
 | `net` | TLS and roots, timeouts, User-Agent, responses rejected beyond the limit set by the reader (playlists, keys and segments in `live::hls`), URLs without tokens in the log; headers and CA of the single source, with credentials sent only to the origins the source names; maximum length of a value in a request line (`MAX_LINE_VALUE`), for URLs and headers | HTTP transport |
 | `look` | What the screens of both apps share of their look: the background of the screens without a video, made by [background.py](../tools/art/background.py), the green of what is under way (`GREEN`) and the loader over a video waiting for its first frame (`look::loader`) | The look common to the apps |
 | `language` | English and Italian: the language in use, from the viewer's choice kept in the data folder, else the device's locale code (the TV's, the system's on the desktop), else English; the Fluent catalogs with every text the apps show (`en.ftl`, `it.ftl`, built into the binary) and `text!`, which reads them; `Localized`, which every error shown on a screen implements, each in the module that owns it, its `Display` the English text for the log | Languages of the interface and their texts |
@@ -134,20 +134,22 @@ stores.
 ## Allowed dependencies
 
 ```text
-apps → session → live → playback (Input port only)
-             → playback
-apps → playback (Backend port), catalog, look, net
-catalog → live (playable), source, net
-session → source, net
-apps, catalog, live, net, playback, session, source → language
-apps, catalog, language, live, playback, session, source → log
-live, source → net
-live, playback → adts
+language → files, log          net → language          log, files, adts, clock, look → nothing
+source   → net, clock, language, log
+playback → adts, language, log
+live     → playback (Input only), net, adts, language, log
+catalog  → source, live (Playable), net, files, language, log
+session  → source, live, playback, net, clock, language, log
+apps     → session, catalog, look, clock, language, log,
+           playback (the Backend port, its formats, Settings; the desktop also ffmpeg::decoder),
+           source (Selection only), live (hls::assume_aes_instructions, the TV only)
 ```
 
-`net` and `language` are below the other modules: `net` depends on
-`language` only because its errors reach the screens, and `log` depends on
-nothing.
+`net` depends on `language` only because its errors reach the screens.
+[dependencies.rs](../crates/core/tests/dependencies.rs) holds this table
+and checks it at every `cargo test` against what the sources name, tests
+left out: `crate::…` in each module of the core, `mana_core::…` in the
+apps.
 
 No core module imports an app. The core has no `cfg(webos)` and no Unix-only
 code: the platform is decided by `apps/tv/build.rs`, while the core's
@@ -175,10 +177,10 @@ crates/core/                # mana-core: no platform dependency; of the screens,
     live/                   # playable.rs (a stream to play), hls/ (playlist, openings, downloader, variant choice, progress, stream to the demuxer, segments, AES-128 decryption, packed audio, continuous TS stream, MPEG-TS packets)
     playback/               # ports, demux, reader (demux thread), feeder/ (one opening, feeding, presentation), timeline, silence, ffmpeg/ (wrapper, and the C shim: shim.c with probe.c and mp4.c, transcoder.c for MPEG audio to AAC), fake.rs for the tests
     source/                 # source files: contract (mod.rs), reading (reading.rs), templates (template.rs), errors (error.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs, recipe calls in validate/calls.rs), engine (run/: flows and limits, failures, values and templates, operations, with list.map, the formats they read and AES in ops/)
-    catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), the list's state and a download's outcome as the screens say them (update/state.rs), folders of the sources' catalogues (folder.rs), search by name in the list and the folders' saved copies (search.rs), logo thumbnails kept on disk (logos.rs), device identifier
+    catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), the list's state and a download's outcome as the screens say them (update/state.rs), folders of the sources' catalogues and what the screens say of them (folder.rs, their copies on disk in folder/copies.rs), search by name in the list and the folders' saved copies (search.rs), logo thumbnails (logos.rs, kept on disk by logos/cache.rs), device identifier
     language/               # Fluent catalogs (en.ftl, it.ftl) and text! (mod.rs), the viewer's choice and the language in use (choice.rs); tests.rs checks the catalogs against every text! in the workspace
     look.rs                 # the background of the screens without a video (look/background.png) and the loader (look/loader.rs), shared by both apps
-    net.rs, log.rs, adts.rs, clock.rs (local time of events, with clock.c), files.rs (files of the data folder written whole)
+    net.rs, log.rs, adts.rs, clock.rs (local time of events, with clock.c, and RFC 3339 dates), files.rs (files of the data folder written whole)
 apps/
   tv/                       # mana-tv, binary `mana`
     build.rs                # cfg(webos), crash.c, linker arguments of the binary
@@ -193,8 +195,8 @@ apps/
   desktop/                  # mana-desktop, beta: state (app.rs, with levels, keys, logos, the status's note, the settings, the search, the signals menu, the volume and the mouse in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the loader, the information panel, the quality menu, the signals menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs and their way to the screen measured in screen.rs, audio, clock)
 ```
 
-`session` exists because two clients, the TV and the automated trials, and
-soon the desktop, start the same viewings. The live policy, once split between
+`session` exists because three clients, the TV, the desktop and the
+automated trials, start the same viewings. The live policy, once split between
 the HLS client and the player and changed in both across eight commits, lives
 only in `session`: `live` and `playback` report and do not decide. The fake
 backend of `playback` runs feeder, timeline and reopening in `cargo test`
@@ -332,4 +334,3 @@ the reading.
 None of these cases requires site logic in the screens or in the decoder.
 
 The runtime will be separate from the lab's test servers and clients.
-Checking the actual dependencies will start with the core modules.

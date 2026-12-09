@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use super::demux::Formats;
 use super::silence::Silence;
 use super::timeline::{Timeline, Track, Unwrap};
-use super::{Backend, BackendError, Error, OpenBackend, Phase, Settings, Stats};
+use super::{Backend, BackendError, Error, OpenBackend, Phase, Stats};
 use crate::log::{debug, log};
 
 mod opening;
@@ -19,6 +19,8 @@ mod presentation;
 
 pub use opening::{Ended, play};
 
+/// How far ahead of the displayed frame data is fed, in µs.
+const LEAD_US: i64 = 1_500_000;
 const RETRY_SLEEP: Duration = Duration::from_millis(5);
 const MAX_WAIT_SLICE: Duration = Duration::from_millis(20);
 /// A decoder that refuses data for this long is treated as stuck.
@@ -34,7 +36,6 @@ const MAX_AUDIO_GAP_FRAMES: i64 = 4;
 
 struct Feeder<'a> {
     backend: Box<dyn Backend>,
-    settings: &'a Settings,
     stop: &'a AtomicBool,
     stats: &'a Mutex<Stats>,
     /// Wall clock of the first fed packet; paces feeding until the decoder
@@ -69,13 +70,7 @@ struct Feeder<'a> {
 
 impl<'a> Feeder<'a> {
     /// Loads a decoder for `formats`, with a timeline starting afresh.
-    fn start(
-        open: &OpenBackend,
-        settings: &'a Settings,
-        stop: &'a AtomicBool,
-        stats: &'a Mutex<Stats>,
-        formats: Formats,
-    ) -> Result<Self, Error> {
+    fn start(open: &OpenBackend, stop: &'a AtomicBool, stats: &'a Mutex<Stats>, formats: Formats) -> Result<Self, Error> {
         show_formats(stats, formats);
         let mut backend = open().map_err(Error::NoDecoder)?;
         let load_started = Instant::now();
@@ -83,7 +78,6 @@ impl<'a> Feeder<'a> {
         log!("decoder loaded in {} ms", load_started.elapsed().as_millis());
         let feeder = Feeder {
             backend,
-            settings,
             stop,
             stats,
             started: None,
@@ -235,7 +229,7 @@ impl<'a> Feeder<'a> {
     /// frame, or of the wall clock before the first frame is displayed. A
     /// decoder paused for lack of data resumes once it has the lead.
     fn wait_for_room(&mut self, schedule: i64) -> Result<bool, Error> {
-        let lead = self.settings.lead_ms * 1000;
+        let lead = LEAD_US;
         let started = *self.started.get_or_insert_with(Instant::now);
         loop {
             if self.stop.load(Ordering::Relaxed) {

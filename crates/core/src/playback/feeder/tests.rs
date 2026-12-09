@@ -10,8 +10,8 @@ const ADTS: [u8; 16] = [0xFF, 0xF1, 0x4C, 0x80, 0x02, 0x1F, 0xFC, 0, 0, 0, 0, 0,
 /// backend received.
 fn run(test: impl FnOnce(&mut Feeder, &Mutex<Fed>) -> Result<(), Error>) -> Fed {
     let (open, fed) = fake::open();
-    let (settings, stop, stats) = (Settings::default(), AtomicBool::new(false), Mutex::new(Stats::default()));
-    let mut feeder = Feeder::start(&open, &settings, &stop, &stats, FORMATS).unwrap();
+    let (stop, stats) = (AtomicBool::new(false), Mutex::new(Stats::default()));
+    let mut feeder = Feeder::start(&open, &stop, &stats, FORMATS).unwrap();
     test(&mut feeder, &fed).unwrap();
     drop(feeder);
     fed.lock().unwrap().clone()
@@ -21,8 +21,8 @@ fn run(test: impl FnOnce(&mut Feeder, &Mutex<Fed>) -> Result<(), Error>) -> Fed 
 fn no_backend_to_open_is_not_worth_reopening() {
     let (open, fed) = fake::open();
     fed.lock().unwrap().open_error = Some(BackendError::Unavailable);
-    let (settings, stop, stats) = (Settings::default(), AtomicBool::new(false), Mutex::new(Stats::default()));
-    let started = Feeder::start(&open, &settings, &stop, &stats, FORMATS);
+    let (stop, stats) = (AtomicBool::new(false), Mutex::new(Stats::default()));
+    let started = Feeder::start(&open, &stop, &stats, FORMATS);
     assert!(matches!(started, Err(Error::NoDecoder(BackendError::Unavailable))));
 }
 
@@ -95,7 +95,7 @@ fn a_decoder_short_of_data_pauses_until_it_has_the_lead_again() {
         feeder.pause_if_running_dry();
         assert_eq!(fed.lock().unwrap().pauses, [true]);
         // Data again: paused until the frames fill the 1.5 s lead.
-        let lead_frames = Settings::default().lead_ms * 1000 / FRAME_US;
+        let lead_frames = LEAD_US / FRAME_US;
         for frame in 1..=lead_frames {
             assert!(feeder.feed_video(b"au", 0, Some(frame * FRAME_US), Some(frame * FRAME_US), None)?);
         }

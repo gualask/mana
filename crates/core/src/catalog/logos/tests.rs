@@ -5,6 +5,9 @@ use std::time::Instant;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use image::{ImageFormat, RgbaImage};
+
+use super::cache::{CACHE, MAX_CACHE_BYTES};
 use super::*;
 
 fn png(w: u32, h: u32) -> Vec<u8> {

@@ -72,13 +72,15 @@ An `[[include]]` with `source` puts there a folder, a row with the
 source's name. OK opens it: its rows become the items of the source's
 catalogue, each a channel of the source, events with a start time first,
 by time, which the screens show in the TV's local time, then the others in
-the catalogue's order; Back on the home screen returns to the list. The
+the catalogue's order; Back returns to the list. The
 catalogue is read only when its folder opens, never with the list: the
 copy saved shows at once, and the source is asked again when the copy
 comes from an earlier start or is more than 2 minutes old, also when the
 channel list over the video or the home screen opens with the folder in
-it. A source that does not answer leaves the copy, and says why
-([folder.rs](../crates/core/src/catalog/folder.rs)). A list that no longer
+it. A source that does not answer leaves the copy, and says why, also
+when the folder opens again, until it answers
+([folder.rs](../crates/core/src/catalog/folder.rs)); a source that
+answers with no events says so. A list that no longer
 includes a source removes the copy of its catalogue.
 
 The keys are in English: a list written with the Italian keys of the first

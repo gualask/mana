@@ -153,7 +153,7 @@ pub fn channel<'a>(entries: &'a [Entry], name: &str) -> &'a Channel {
 /// The item of a source that `channel` plays.
 pub fn selection(channel: &Channel) -> Selection {
     match &channel.play {
-        Ok(Play::Source(selection)) => selection.clone(),
+        Ok(Play::Source(selection) | Play::Signals(selection)) => selection.clone(),
         other => panic!("{:?} plays {other:?}", channel.name),
     }
 }

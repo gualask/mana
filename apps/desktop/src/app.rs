@@ -115,12 +115,9 @@ impl App {
         let screen = Screen::new(surface.clone());
         let choice = Choice::load(data);
         let language = setup::resolved(choice);
-        // The list given at start is chosen, as the phone chooses it on the
-        // TV: once downloaded, it is the one of the next starts too.
-        let (saved, mut updater) = Updater::start(data, None);
-        if let Some(url) = list {
-            updater.change(url);
-        }
+        // The list given at start wins for this start and is not chosen, as
+        // `list =` on the TV: the next start without it has the one chosen.
+        let (saved, updater) = Updater::start(data, list);
         let rows = saved.as_deref().map(|channels| rows(channels, levels::LIST, language)).unwrap_or_default();
         Self {
             data: data.to_path_buf(),
@@ -235,9 +232,9 @@ impl App {
             if !self.levels.iter().any(|l| l.folder().is_some_and(|folder| folder.name == update.name)) {
                 continue;
             }
-            match update.outcome {
-                Ok(channels) => self.show_folder(&update.name, &channels),
-                Err(failure) => self.note = Note::FolderFailed(failure),
+            // A failure is the status's (`Folders::status`).
+            if let Ok(channels) = &update.outcome {
+                self.show_folder(&update.name, channels);
             }
             self.version += 1;
         }
@@ -252,9 +249,6 @@ impl App {
         let focused = level.rows.get(level.focus).map(|r| r.title.clone());
         level.rows = rows(channels, name, language);
         level.focus = focused.and_then(|title| level.rows.iter().position(|r| r.title == title)).unwrap_or(0);
-        if matches!(self.note, Note::FolderLoading | Note::FolderFailed(_)) {
-            self.note = Note::None;
-        }
     }
 
     /// Whether a viewing waits for its first frame: the loader turns.

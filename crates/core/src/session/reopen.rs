@@ -53,7 +53,7 @@ pub(super) fn run(
     let loaded;
     let playable = match program {
         Program::Live(playable) => playable,
-        Program::Source(selection) => return play_source(selection, settings, open, stop, shared, quality),
+        Program::Source(selection) => return play_source(selection, open, stop, shared, quality),
         // A `.stream` file describes a live HLS stream.
         Program::Path(path) if path.extension().is_some_and(|e| e == playable::EXTENSION) => {
             loaded = Playable::load(path).map_err(Failure::Playable)?;
@@ -63,7 +63,7 @@ pub(super) fn run(
         Program::Path(path) => return Ok(play_file(path, settings, open, stop, &shared.playback)?),
     };
     log!("live {}", playable.describe());
-    play_stream(playable.clone(), &mut Renewal::again(), None, settings, open, stop, shared, quality)
+    play_stream(playable.clone(), &mut Renewal::again(), None, open, stop, shared, quality)
 }
 
 /// Plays an item of a source: the candidate the viewer chose, else the
@@ -71,7 +71,6 @@ pub(super) fn run(
 /// pass to another candidate by itself: the viewer chooses again.
 fn play_source(
     selection: &Selection,
-    settings: &Settings,
     open: &OpenBackend,
     stop: &Arc<AtomicBool>,
     shared: &Shared,
@@ -98,7 +97,7 @@ fn play_source(
     let segment_url = segment_url(selection);
     let playable = |resolved: Resolved| Playable { segment_url: segment_url.clone(), ..Playable::direct(resolved.url, resolved.headers) };
     let mut renew = || renewed(&mut engine, &candidate, item, reread).map(playable);
-    play_stream(playable(resolved), &mut Renewal::resolve(&mut renew), patience, settings, open, stop, shared, quality)
+    play_stream(playable(resolved), &mut Renewal::resolve(&mut renew), patience, open, stop, shared, quality)
 }
 
 /// What a run of the engine gave, None when the viewing stopped meanwhile.
@@ -161,7 +160,6 @@ fn play_stream(
     playable: Playable,
     renewal: &mut Renewal,
     patience: Option<Patience>,
-    settings: &Settings,
     open: &OpenBackend,
     stop: &Arc<AtomicBool>,
     shared: &Shared,
@@ -172,7 +170,7 @@ fn play_stream(
     let mut live = resolve(&mut playable, renewal, patience, stop, shared, quality, &mut budget)?;
     while let Some(opened) = &live {
         let before = shared.presented();
-        let outcome = play_opening(opened, open, settings, stop, shared);
+        let outcome = play_opening(opened, open, stop, shared);
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
@@ -193,9 +191,9 @@ fn play_stream(
 
 /// Plays one opening of a live stream until it ends, and tells what to do
 /// next.
-fn play_opening(opened: &Live, open: &OpenBackend, settings: &Settings, stop: &Arc<AtomicBool>, shared: &Shared) -> Next {
+fn play_opening(opened: &Live, open: &OpenBackend, stop: &Arc<AtomicBool>, shared: &Shared) -> Next {
     let stream_stop = hls::Stop::new(stop);
-    let ended = play_live(opened, &stream_stop, open, settings, stop, &shared.playback);
+    let ended = play_live(opened, &stream_stop, open, stop, &shared.playback);
     // The downloaders of this opening end with it, also when it failed to
     // open.
     stream_stop.set();
@@ -234,7 +232,7 @@ fn play_file(
 ) -> Result<(), playback::Error> {
     let media = Media::open(path).map_err(playback::Error::Demuxer)?;
     let reader = Reader::start(Demux::new(media, None), settings.loop_playback)?;
-    let ended = feeder::play(&reader, false, open, settings, stop, stats);
+    let ended = feeder::play(&reader, false, open, stop, stats);
     reader.finish();
     ended?;
     Ok(())
@@ -244,7 +242,6 @@ fn play_live(
     live: &Live,
     stream_stop: &hls::Stop,
     open: &OpenBackend,
-    settings: &Settings,
     stop: &AtomicBool,
     stats: &Mutex<playback::Stats>,
 ) -> Result<Ended, playback::Error> {
@@ -252,7 +249,7 @@ fn play_live(
     let main = Media::open_stream(Box::new(streams.main)).map_err(playback::Error::Demuxer)?;
     let audio = streams.audio.map(|a| Media::open_stream(Box::new(a))).transpose().map_err(playback::Error::Demuxer)?;
     let reader = Reader::start(Demux::new(main, audio), false)?;
-    let ended = feeder::play(&reader, true, open, settings, stop, stats);
+    let ended = feeder::play(&reader, true, open, stop, stats);
     // The reader may be waiting on the downloads for data: they stop first.
     stream_stop.set();
     reader.finish();

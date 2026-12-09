@@ -85,7 +85,7 @@ fn channels_and_inclusions_keep_the_file_s_order() {
 
 fn selection(channel: &Channel) -> &Selection {
     match channel.play.as_ref().unwrap() {
-        Play::Source(selection) => selection,
+        Play::Source(selection) | Play::Signals(selection) => selection,
         other => panic!("{other:?}"),
     }
 }
@@ -102,6 +102,44 @@ fn a_source_s_channel_is_an_item_of_its_fields_and_the_device() {
     assert_eq!(fields, [("colour", "blue"), ("id", "rai1"), ("title", "Rai 1")]);
     let pluto = selection(found[2]);
     assert_eq!((pluto.source.name.as_str(), pluto.item.fields["id"].as_str(), pluto.device.as_str()), ("pluto", "5", "d-1"));
+}
+
+#[test]
+fn an_item_of_a_source_with_several_signals_lets_the_viewer_choose() {
+    let text = r#"
+[sources.signals]
+[[sources.signals.sources.steps]]
+id = "detail"
+op = "http"
+url = "https://a.invalid/{input.item.id}.json"
+[[sources.signals.sources.steps]]
+id = "signals"
+op = "list.map"
+list = "{detail.json.signals}"
+item = { id = "{item.id}" }
+[[sources.signals.resolve.steps]]
+id = "stream"
+op = "stream"
+url = "https://a.invalid/{input.item.id}.m3u8"
+[sources.plain]
+[[sources.plain.resolve.steps]]
+id = "stream"
+op = "stream"
+url = "https://a.invalid/x.m3u8"
+
+[[channels]]
+name = "Several"
+source = "signals"
+id = "s"
+[[channels]]
+name = "One"
+source = "plain"
+"#;
+    let list = parse(text, device).unwrap();
+    assert!(list.skipped.is_empty(), "{:?}", list.skipped);
+    let found = channels(&list);
+    assert!(matches!(&found[0].play, Ok(Play::Signals(selection)) if selection.item.fields["id"] == "s"), "{:?}", found[0].play);
+    assert!(matches!(&found[1].play, Ok(Play::Source(_))), "{:?}", found[1].play);
 }
 
 #[test]

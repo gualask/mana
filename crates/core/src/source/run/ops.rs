@@ -145,7 +145,7 @@ fn pure(operation: &Operation, scope: &Scope) -> Result<Value, String> {
 /// zone are checked before a source is used.
 fn date(text: &str, format: &str, zone: &str) -> Result<String, String> {
     let offset = crate::source::date::offset(zone).unwrap_or(0);
-    Ok(crate::source::date::rfc3339(crate::source::date::parse(text, format, offset)?))
+    Ok(crate::clock::rfc3339(crate::source::date::parse(text, format, offset)?))
 }
 
 fn texts(found: Vec<String>) -> Value {
@@ -188,7 +188,7 @@ fn base64_engine(alphabet: Alphabet, padding: bool) -> base64::engine::GeneralPu
 
 fn hex(text: &str) -> Result<Vec<u8>, String> {
     let text = text.trim();
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err("hex of odd length".into());
     }
     (0..text.len()).step_by(2).map(|n| u8::from_str_radix(&text[n..n + 2], 16).map_err(|_| "not hex".to_string())).collect()

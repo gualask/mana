@@ -25,24 +25,6 @@ const UI_TEST_PHASES: [(f32, Option<Action>, f32); 3] =
     [(16.0, Some(Action::Down), 30.0), (26.0, Some(Action::Right), 10.0), (36.0, None, 0.0)];
 const UI_TEST_START: f32 = 1.0;
 
-/// The tests the settings file asks for.
-#[derive(Clone, Debug)]
-pub struct Options {
-    /// Channel changes between the `.stream` files (0: off) and time on
-    /// each channel.
-    pub zap_count: u32,
-    pub zap_interval_ms: u64,
-    /// Scrolls the channel list over the video and logs frame times, CPU
-    /// and memory.
-    pub ui_test: bool,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self { zap_count: 0, zap_interval_ms: 8000, ui_test: false }
-    }
-}
-
 #[derive(Default)]
 pub struct Autotest {
     ui_test: Option<UiTest>,
@@ -182,7 +164,7 @@ impl Autotest {
 }
 
 impl Zapping {
-    fn new(options: &Options) -> Self {
+    fn new(options: &settings::Tests) -> Self {
         Self {
             remaining: options.zap_count,
             interval: Duration::from_millis(options.zap_interval_ms),
