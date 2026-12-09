@@ -29,7 +29,7 @@ const UI_TEST_START: f32 = 1.0;
 pub struct Autotest {
     ui_test: Option<UiTest>,
     zapping: Option<Zapping>,
-    /// While the channel list is open.
+    /// While the interface test has the channel list open.
     frames: Option<FrameStats>,
 }
 
@@ -109,9 +109,10 @@ impl Autotest {
         self.tick_zapping(app);
     }
 
-    /// Records one drawn frame; logs the statistics while the list is open.
+    /// Records one drawn frame of the interface test, which logs the
+    /// statistics while it has the list open; nothing without the test.
     pub fn frame_drawn(&mut self, app: &App, draw: Duration) {
-        if !app.channels_open() {
+        if self.ui_test.is_none() || !app.channels_open() {
             self.frames = None;
             return;
         }

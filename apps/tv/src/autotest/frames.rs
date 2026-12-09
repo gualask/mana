@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use mana_core::log::log;
 
-/// Frame statistics are logged this often while the channel list is open.
+/// Frame statistics are logged this often while the interface test has the
+/// channel list open.
 const FRAME_REPORT: Duration = Duration::from_secs(5);
 
 /// Draw times and intervals between frames, with CPU and memory.
