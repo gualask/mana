@@ -15,6 +15,7 @@
 //! text fields only.
 
 use mana_core::catalog::logos::{BOX, Placeholder};
+use mana_core::language;
 use mana_core::look;
 use mana_core::text;
 use rune::tok::{self, TextStyle};
@@ -31,7 +32,12 @@ mod setup;
 mod signals;
 mod volume;
 
-const PANEL_WIDTH: f32 = 520.0;
+/// The list over the video at its narrowest, for the rows' names.
+const PANEL_MIN_WIDTH: f32 = 520.0;
+/// Between the list's edges and its rows, and between them and its line of
+/// keys.
+const PANEL_PADDING: f32 = 12.0;
+const HINT_PADDING: f32 = 16.0;
 /// The home screen's rows, as wide as the TV's for a 720p window.
 const HOME_ROWS_WIDTH: f32 = 720.0;
 const ROW_HEIGHT: f32 = 60.0;
@@ -150,47 +156,52 @@ fn rows(app: &App) -> El {
     col().key(format!("list-{}", app.levels.depth())).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
+/// The list over the video, on the left: its heading, the rows of the
+/// level on top and the keys.
 fn list(app: &App) -> El {
-    let t = tok::theme(true);
-    let (name, position) = title(app);
-    let heading = row()
-        .w_full()
-        .px(16.0)
-        .pb(12.0)
-        .gap(12.0)
-        .items_center()
-        .child(text(name).font(HEADING).color(t.text).truncate())
-        .child(el().grow(1.0))
-        .child(text(position).font(NAME).color(t.text_secondary));
     let scroll = rows(app);
-    let hint = keys::keys(&text!(app.language, "desktop-hint")).px(16.0);
+    let hint = keys::keys(&text!(app.language, "desktop-hint")).px(HINT_PADDING);
     col()
         .key("panel")
         .absolute(0.0, 0.0)
-        .w(PANEL_WIDTH)
+        .w(panel_width(app))
         .h_full()
         .min_h(0.0)
         .pt(24.0)
-        .px(12.0)
+        .px(PANEL_PADDING)
         .pb(16.0)
         .gap(8.0)
         .fill(oklch(0.17, 0.02, 265.0).alpha(0.9))
         .on_background_press(|_: &mut App| {})
-        .child(heading)
+        .child(list_heading(app))
         .child(scroll)
         .child(hint)
+}
+
+/// The list's width: as wide as its line of keys, which stays on one line
+/// in it, as on the TV, and at least `PANEL_MIN_WIDTH`.
+fn panel_width(app: &App) -> f32 {
+    let keys = keys::width(&text!(app.language, "desktop-hint"));
+    PANEL_MIN_WIDTH.max((keys + 2.0 * (PANEL_PADDING + HINT_PADDING)).ceil())
+}
+
+/// The level shown, with the focused row's place at its right.
+fn list_heading(app: &App) -> El {
+    let t = tok::theme(true);
+    let (name, position) = title(app);
+    let name = text(name).font(HEADING).color(t.text).truncate();
+    row().w_full().px(16.0).pb(12.0).gap(12.0).items_center().child(name).child(el().grow(1.0)).child(text(position).font(NAME).color(t.text_secondary))
 }
 
 /// The level shown, by kind, and the focused row's place among its rows.
 fn title(app: &App) -> (String, String) {
     let level = app.levels.top();
-    let (focus, count) = ((level.focus + 1).min(level.rows.len()), level.rows.len());
     let name = match &level.kind {
         Kind::List => text!(app.language, "channels-header"),
         Kind::Folder(folder) => folder.title(app.language).into_owned(),
         Kind::Search => text!(app.language, "desktop-search-header", query = app.search.query.text.trim()),
     };
-    (name, text!(app.language, "position", focus = focus, count = count))
+    (name, language::position(app.language, level.focus, level.rows.len()))
 }
 
 /// Row `i`, with room for a logo if `with_logos`.
@@ -232,7 +243,7 @@ fn names(item: &Row, secondary: Color) -> El {
 /// Where what shows over the video starts from the left: past the list
 /// while it is open over it.
 fn beside_list(app: &App) -> f32 {
-    if app.list_open && !app.home() { PANEL_WIDTH } else { 0.0 }
+    if app.list_open && !app.home() { panel_width(app) } else { 0.0 }
 }
 
 /// A text field framed as a row, in the focus's blue while it has it.

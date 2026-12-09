@@ -8,11 +8,11 @@ use mana_core::session::Program;
 use mana_core::session::signals::{Change, Menu};
 
 use super::App;
-use super::channel_list;
 use super::gfx::Renderer;
 use super::hits::{Hits, Target};
+use super::panel::Panel;
 use super::text::Text;
-use super::{BACKGROUND as PANEL, FOCUS, MUTED, TEXT};
+use super::{MUTED, TEXT};
 
 /// Rows shown at once; the list scrolls past them.
 const ROWS: usize = 12;
@@ -21,36 +21,27 @@ const ROWS: usize = 12;
 /// that failed marked, the reason of the focused one that failed below;
 /// `s` scales the 1080p layout. Records the rows in `hits`.
 pub fn draw(menu: &Menu, r: &mut Renderer, t: &mut Text, s: f32, hits: &mut Hits, language: Language) {
-    let (x, y, w, row) = (60.0 * s, 120.0 * s, channel_list::PANEL_WIDTH * s, 64.0 * s);
+    let panel = Panel::left(r, t, s, language);
     let shown = menu.shown(language);
     let window = shown.window(ROWS);
     let count = window.len().max(1);
-    r.rect(x, y, w, (count as f32 * 64.0 + 200.0) * s, PANEL.with_alpha(0.85));
-    t.draw(r, x + 30.0 * s, y + 24.0 * s, 32.0 * s, MUTED, &shown.title);
+    panel.draw_back(r, panel.row_top(count) + 110.0 * s);
+    panel.draw_title(r, t, &shown.title, panel.text_right());
     if let Some(note) = &shown.not_started {
-        t.draw(r, x + 30.0 * s, y + 62.0 * s, 22.0 * s, MUTED, note);
+        t.draw(r, panel.text_left(), panel.y + 62.0 * s, 22.0 * s, MUTED, note);
     }
     if let Some(note) = &shown.note {
-        t.draw(r, x + 36.0 * s, y + 102.0 * s, 28.0 * s, TEXT, note);
+        t.draw(r, panel.x + 36.0 * s, panel.y + 102.0 * s, 28.0 * s, TEXT, note);
         return;
     }
     for i in window.clone() {
-        let signal = &shown.rows[i];
-        let top = y + 90.0 * s + (i - window.start) as f32 * row;
-        let (bx, bw, bh) = (x + 16.0 * s, w - 32.0 * s, row - 6.0 * s);
-        hits.add(bx, top, bw, bh, Target::Signal(i));
-        if i == shown.focus {
-            r.rect(bx, top, bw, bh, FOCUS);
-        }
-        let colour = if i == shown.focus { TEXT } else { MUTED };
-        let width = t.draw(r, x + 36.0 * s, top + 12.0 * s, 32.0 * s, TEXT, &signal.label);
-        if let Some(mark) = &signal.mark {
-            t.draw(r, x + 56.0 * s + width, top + 16.0 * s, 26.0 * s, colour, mark);
-        }
+        let (signal, focused) = (&shown.rows[i], i == shown.focus);
+        panel.draw_row_box(r, hits, i - window.start, Target::Signal(i), focused);
+        panel.draw_row_text(r, t, i - window.start, &signal.label, signal.mark.as_deref(), focused);
     }
     if let Some(reason) = &shown.reason {
-        let top = y + 110.0 * s + count as f32 * row;
-        t.draw(r, x + 36.0 * s, top, 24.0 * s, MUTED, reason);
+        let reason = t.fit(r, 24.0 * s, reason, panel.text_right() - panel.x - 36.0 * s);
+        t.draw(r, panel.x + 36.0 * s, panel.row_top(count) + 20.0 * s, 24.0 * s, MUTED, &reason);
     }
 }
 

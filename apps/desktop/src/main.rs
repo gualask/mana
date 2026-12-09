@@ -35,7 +35,10 @@ use backend::Screen;
 static SCREEN: OnceLock<Screen> = OnceLock::new();
 
 fn main() {
-    let spec = AppSpec { setup: Some(setup), poll: Some(poll), on_key: Some(on_key), ..AppSpec::new("Mana", (1280.0, 720.0), start, view::view) };
+    // Narrower, the list over the video, as wide as its line of keys,
+    // would leave the notes beside it no room.
+    let min_size = Some((1024.0, 576.0));
+    let spec = AppSpec { setup: Some(setup), poll: Some(poll), on_key: Some(on_key), min_size, ..AppSpec::new("Mana", (1280.0, 720.0), start, view::view) };
     // A standard titled window: under a full-size titlebar, full screen put
     // two of its buttons off the screen.
     rune::App::new(spec)

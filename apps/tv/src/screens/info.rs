@@ -34,11 +34,12 @@ pub fn draw(panel: &Panel, r: &mut Renderer, t: &mut Text, s: f32, stats: &Stats
 }
 
 /// The channel and, right, its state and the time watched, on the band's
-/// top `top`.
+/// top `top`; the channel's name cut before its state.
 fn draw_top_line(r: &mut Renderer, t: &mut Text, s: f32, top: f32, info: &Info) {
-    t.draw(r, LEFT * s, top + 14.0 * s, 38.0 * s, TEXT, &info.name);
     let watched_left = draw_right(r, t, RIGHT * s, top + 22.0 * s, 26.0 * s, TEXT, &info.watched);
-    draw_right(r, t, watched_left - GAP * s, top + 22.0 * s, 26.0 * s, if info.failed { ERROR } else { MUTED }, &info.state);
+    let state_left = draw_right(r, t, watched_left - GAP * s, top + 22.0 * s, 26.0 * s, if info.failed { ERROR } else { MUTED }, &info.state);
+    let name = t.fit(r, 38.0 * s, &info.name, state_left - GAP * s - LEFT * s);
+    t.draw(r, LEFT * s, top + 14.0 * s, 38.0 * s, TEXT, &name);
 }
 
 /// The formats and, right, the quality, on the line at `y`.
@@ -60,7 +61,7 @@ fn draw_field(r: &mut Renderer, t: &mut Text, field: &Field, x: f32, y: f32, s: 
     for (offset, text, px, color) in pieces {
         // A smaller label's top lower, so that it sits on the value's
         // baseline.
-        let lower = (VALUE_PX - px) * 0.8 * s;
+        let lower = t.ascent(VALUE_PX * s) - t.ascent(px * s);
         t.draw(r, x + offset, y + lower, px * s, color, text);
     }
     x + width

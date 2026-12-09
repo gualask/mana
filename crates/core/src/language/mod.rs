@@ -202,3 +202,10 @@ pub fn message(language: Language, id: &str, args: &[(&str, Arg)]) -> String {
     }
     text
 }
+
+/// Where the focus is among `count` rows, counted from one: «3 of 12»;
+/// with no rows, «0 of 0».
+pub fn position(language: Language, focus: usize, count: usize) -> String {
+    let focus = (focus + 1).min(count);
+    crate::text!(language, "position", focus = focus, count = count)
+}

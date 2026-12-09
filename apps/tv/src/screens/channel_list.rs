@@ -6,22 +6,20 @@ use std::borrow::Cow;
 
 use mana_core::catalog::logos::{self, Placeholder, room_for_logos};
 use mana_core::catalog::{Channel, ChannelError, Play};
-use mana_core::language::{Language, Localized};
+use mana_core::language::{Language, Localized, position};
 use mana_core::text;
 
 use super::footer;
 use super::gfx::{Color, Renderer};
 use super::hits::{Hits, Target};
 use super::logos::Logos;
+use super::panel::Panel;
 use super::text::Text;
-use super::{BACKGROUND as PANEL, ERROR, FOCUS, MUTED, OK, TEXT};
+use super::{ERROR, MUTED, OK, TEXT};
 use mana_core::clock;
 
 /// Eleven, so that a note and the line of keys fit under them.
 const VISIBLE_ROWS: usize = 11;
-/// The panel's width in 1080p pixels, as wide as its line of keys; the
-/// signals' menu, which opens in its place, is as wide.
-pub const PANEL_WIDTH: f32 = 880.0;
 /// Rows moved by Left/Right.
 pub const PAGE: isize = 10;
 /// Rows beyond the visible ones whose logos are fetched ahead, each way.
@@ -155,53 +153,49 @@ impl ChannelList {
     /// once asked, shows under the rows, else the folder's status; then the
     /// line of keys. The header names the folder, if these are its events.
     pub fn draw(&self, r: &mut Renderer, t: &mut Text, logos: &mut Logos, s: f32, hits: &mut Hits, language: Language) {
-        let (x, y, w, row) = (60.0 * s, 120.0 * s, PANEL_WIDTH * s, 64.0 * s);
+        let panel = Panel::left(r, t, s, language);
         let below = self.below(language);
-        let (keys, keys_width) = (text!(language, "channels-footer"), w - 60.0 * s);
-        let rows_end = y + 90.0 * s + VISIBLE_ROWS as f32 * row;
+        let rows_end = panel.row_top(VISIBLE_ROWS);
         let gap = if below.is_some() { 56.0 } else { 12.0 };
         let keys_top = rows_end + gap * s;
-        let bottom = keys_top + footer::height(r, t, s, keys_width, &keys) + 16.0 * s;
-        r.rect(x, y, w, bottom - y, PANEL.with_alpha(0.85));
-        let (name, position) = self.header(language);
-        t.draw(r, x + 30.0 * s, y + 24.0 * s, 32.0 * s, MUTED, &name);
-        let position_x = x + w - 30.0 * s - t.width(r, 26.0 * s, &position);
-        t.draw(r, position_x, y + 28.0 * s, 26.0 * s, MUTED, &position);
-        let (first, now) = (self.first, clock::now());
-        let with_logos = room_for_logos(&self.channels);
-        let text_x = if with_logos { x + 136.0 * s } else { x + 36.0 * s };
-        for (i, channel) in self.channels.iter().enumerate().skip(first).take(VISIBLE_ROWS) {
-            let top = y + 90.0 * s + (i - first) as f32 * row;
-            // The row's box: the focus colours it, the pointer finds it.
-            let (bx, bw, bh) = (x + 16.0 * s, w - 32.0 * s, row - 6.0 * s);
-            hits.add(bx, top, bw, bh, Target::Channel(i));
-            if i == self.focus {
-                r.rect(bx, top, bw, bh, FOCUS);
-            }
-            if with_logos {
-                draw_logo(r, t, logos, channel, x + 28.0 * s, top + 5.0 * s, s, language);
-            }
-            let colour = if channel.play.is_ok() { TEXT } else { MUTED };
-            let title_x = match starts(channel, now) {
-                Some(time) => text_x + t.draw(r, text_x, top + 12.0 * s, 32.0 * s, time_colour(channel, now), &time) + 20.0 * s,
-                None => text_x,
-            };
-            t.draw(r, title_x, top + 12.0 * s, 32.0 * s, colour, &label(channel, language));
-        }
+        let bottom = keys_top + (footer::HEIGHT + 16.0) * s;
+        panel.draw_back(r, bottom);
+        self.draw_header(r, t, s, &panel, language);
+        self.draw_rows(r, t, logos, s, hits, &panel, language);
         if let Some((text, colour)) = below {
-            t.draw(r, x + 30.0 * s, rows_end + 10.0 * s, 26.0 * s, colour, &text);
+            let text = t.fit(r, 26.0 * s, &text, panel.text_right() - panel.text_left());
+            t.draw(r, panel.text_left(), rows_end + 10.0 * s, 26.0 * s, colour, &text);
         }
-        footer::draw_within(r, t, s, (x + 30.0 * s, keys_top), keys_width, &keys);
+        footer::draw_at(r, t, s, (panel.text_left(), keys_top), &text!(language, "channels-footer"));
+    }
+
+    /// The header of `panel`: the folder's name, if these are its events,
+    /// else «Channels»; and where the focus is, at its right.
+    fn draw_header(&self, r: &mut Renderer, t: &mut Text, s: f32, panel: &Panel, language: Language) {
+        let position = position(language, self.focus, self.channels.len());
+        let position_x = panel.text_right() - t.width(r, 26.0 * s, &position);
+        t.draw(r, position_x, panel.y + 28.0 * s, 26.0 * s, MUTED, &position);
+        let name = self.folder.clone().unwrap_or_else(|| text!(language, "channels-header"));
+        panel.draw_title(r, t, &name, position_x - 24.0 * s);
+    }
+
+    /// The visible rows of `panel`, each recorded in `hits`, the focus
+    /// coloured; then asks for their logos and those around them.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_rows(&self, r: &mut Renderer, t: &mut Text, logos: &mut Logos, s: f32, hits: &mut Hits, panel: &Panel, language: Language) {
+        let now = clock::now();
+        let with_logos = room_for_logos(&self.channels);
+        let text_x = panel.x + if with_logos { 136.0 } else { 36.0 } * s;
+        for (i, channel) in self.channels.iter().enumerate().skip(self.first).take(VISIBLE_ROWS) {
+            let (bx, top, bw, _) = panel.draw_row_box(r, hits, i - self.first, Target::Channel(i), i == self.focus);
+            if with_logos {
+                draw_logo(r, t, logos, channel, panel.x + 28.0 * s, top + 5.0 * s, s, language);
+            }
+            draw_title(r, t, s, 32.0, channel, (text_x, top + 12.0 * s, bx + bw - 20.0 * s), now, language);
+        }
         if with_logos {
             self.want_logos(logos);
         }
-    }
-
-    /// The header: the folder's name, if these are its events, else
-    /// «Channels»; and where the focus is, shown at its right.
-    fn header(&self, language: Language) -> (String, String) {
-        let name = self.folder.clone().unwrap_or_else(|| text!(language, "channels-header"));
-        (name, text!(language, "position", focus = self.focus + 1, count = self.channels.len()))
     }
 
     /// What shows under the rows, with its colour: why the focused channel
@@ -235,7 +229,7 @@ pub fn draw_logo(r: &mut Renderer, t: &mut Text, logos: &mut Logos, channel: &Ch
         Placeholder::Initial(initial) => {
             let px = 28.0 * s;
             let width = t.width(r, px, &initial);
-            t.draw(r, x + (w - width) / 2.0, y + (h - px) / 2.0, px, MUTED, &initial);
+            t.draw(r, x + (w - width) / 2.0, y + (h - t.line_height(px)) / 2.0, px, MUTED, &initial);
         }
     }
 }
@@ -249,9 +243,24 @@ fn draw_folder(r: &mut Renderer, cx: f32, cy: f32, s: f32) {
     r.rect(x, y, w, h, MUTED);
 }
 
+/// A row's text at `px`, from `(x, y)` to `right`: when the event starts,
+/// if it is one, then its name, dimmed when it cannot be played, cut to
+/// what is left.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_title(r: &mut Renderer, t: &mut Text, s: f32, px: f32, channel: &Channel, (x, y, right): (f32, f32, f32), now: i64, language: Language) {
+    let title_x = match starts(channel, now) {
+        Some(time) => x + t.draw(r, x, y, px * s, time_colour(channel, now), &time) + 20.0 * s,
+        None => x,
+    };
+    let colour = if channel.play.is_ok() { TEXT } else { MUTED };
+    let label = label(channel, language);
+    let label = t.fit(r, px * s, &label, right - title_x);
+    t.draw(r, title_x, y, px * s, colour, &label);
+}
+
 /// The name a row shows: the channel's title, with a mark when it is a
 /// folder.
-pub(super) fn label(channel: &Channel, language: Language) -> Cow<'_, str> {
+fn label(channel: &Channel, language: Language) -> Cow<'_, str> {
     match &channel.play {
         Ok(Play::Folder(_)) => Cow::Owned(format!("{}  ›", channel.title(language))),
         _ => channel.title(language),

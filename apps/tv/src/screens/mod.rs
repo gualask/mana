@@ -13,6 +13,7 @@ mod language;
 mod list_updates;
 mod loader;
 pub mod logos;
+mod panel;
 mod play;
 mod qr;
 pub mod quality_menu;

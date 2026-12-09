@@ -60,6 +60,8 @@ fn variables_fill_in_without_marks_and_counts_select_the_plural() {
     assert_eq!(crate::text!(Language::Italian, "notice-test-list", file = "/tmp/a.m3u"), "La TV usa la lista di prova /tmp/a.m3u");
     assert_eq!(crate::text!(Language::English, "position", focus = 5000, count = 12_000), "5000 of 12000");
     assert_eq!(crate::text!(Language::English, "net-empty", path = "/a.m3u8"), "/a.m3u8: empty answer");
+    assert_eq!(position(Language::English, 4, 12), "5 of 12");
+    assert_eq!(position(Language::Italian, 0, 0), "0 di 0");
     assert_eq!(message(Language::Italian, "no-such-message", &[]), "no-such-message");
 }
 

@@ -4,14 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
-use mana_core::language::{Language, Localized};
+use mana_core::language::{Language, Localized, position};
 use mana_core::session::{Program, STREAM_EXTENSION};
 use mana_core::text;
 
 use mana_core::catalog::logos::room_for_logos;
 use mana_core::catalog::update;
 
-use super::channel_list::{self, LOGO_SIZE, draw_logo};
+use super::channel_list::{LOGO_SIZE, draw_logo, draw_title};
 use super::gfx::Renderer;
 use super::hits::Target;
 use super::list_updates::ListState;
@@ -128,18 +128,7 @@ impl App {
         let subtitle = self.folder_title().map_or_else(|| text!(language, "home-subtitle"), str::to_string);
         t.draw(r, 120.0 * s, 180.0 * s, 32.0 * s, MUTED, &subtitle);
         self.draw_buttons(r, t, s, language);
-
-        if let Some(status) = self.list_status(language) {
-            t.draw(r, 120.0 * s, 226.0 * s, 24.0 * s, MUTED, &status);
-        } else if self.rows() > VISIBLE_ROWS {
-            let (focus, rows) = (self.focus + 1, self.rows());
-            t.draw(r, 120.0 * s, 226.0 * s, 24.0 * s, MUTED, &text!(language, "position", focus = focus, count = rows));
-        }
-        // An open folder's status says why it has no events.
-        if self.rows() == 0 && self.folder.is_none() {
-            let empty = text!(language, "home-empty", clips = CLIPS_DIR, data = DATA_DIR);
-            t.draw(r, 120.0 * s, 280.0 * s, 32.0 * s, MUTED, &empty);
-        }
+        self.draw_status(r, t, s, language);
         self.scroll_to_focus();
         self.draw_rows(r, t, s, language);
         if let Some(message) = &self.message {
@@ -161,6 +150,21 @@ impl App {
         }
     }
 
+    /// Under the title, what the list's state or the folder's says, else
+    /// where the focus is among rows past a screen; with no rows, where to
+    /// put clips, unless a folder is open: its status says why it has none.
+    fn draw_status(&self, r: &mut Renderer, t: &mut Text, s: f32, language: Language) {
+        if let Some(status) = self.list_status(language) {
+            t.draw(r, 120.0 * s, 226.0 * s, 24.0 * s, MUTED, &status);
+        } else if self.rows() > VISIBLE_ROWS {
+            t.draw(r, 120.0 * s, 226.0 * s, 24.0 * s, MUTED, &position(language, self.focus, self.rows()));
+        }
+        if self.rows() == 0 && self.folder.is_none() {
+            let empty = text!(language, "home-empty", clips = CLIPS_DIR, data = DATA_DIR);
+            t.draw(r, 120.0 * s, 280.0 * s, 32.0 * s, MUTED, &empty);
+        }
+    }
+
     /// The rows shown: a channel with its logo, dimmed when it cannot be
     /// played, or a clip. Asks for the logos of the channels shown.
     fn draw_rows(&mut self, r: &mut Renderer, t: &mut Text, s: f32, language: Language) {
@@ -173,20 +177,18 @@ impl App {
             let (x, w, h) = (120.0 * s, 900.0 * s, 84.0 * s);
             r.rect(x, y, w, h, if i == self.focus && !self.settings_focused && !self.search_focused { FOCUS } else { ROW });
             self.hits.add(x, y, w, h, Target::Home(i));
+            let right = x + w - 20.0 * s;
             let Some(channel) = channels.get(i) else {
-                t.draw(r, 156.0 * s, y + 20.0 * s, 36.0 * s, TEXT, &clip_name(&self.clips[i - channels.len()]));
+                let name = clip_name(&self.clips[i - channels.len()]);
+                let name = t.fit(r, 36.0 * s, &name, right - 156.0 * s);
+                t.draw(r, 156.0 * s, y + 20.0 * s, 36.0 * s, TEXT, &name);
                 continue;
             };
             if with_logos {
                 draw_logo(r, t, &mut self.logos, channel, 140.0 * s, y + (84.0 - LOGO_SIZE.1) / 2.0 * s, s, language);
             }
             let text_x = if with_logos { 260.0 * s } else { 156.0 * s };
-            let colour = if channel.play.is_ok() { TEXT } else { MUTED };
-            let title_x = match channel_list::starts(channel, now) {
-                Some(time) => text_x + t.draw(r, text_x, y + 20.0 * s, 36.0 * s, channel_list::time_colour(channel, now), &time) + 20.0 * s,
-                None => text_x,
-            };
-            t.draw(r, title_x, y + 20.0 * s, 36.0 * s, colour, &channel_list::label(channel, language));
+            draw_title(r, t, s, 36.0, channel, (text_x, y + 20.0 * s, right), now, language);
         }
         let logos = shown.filter_map(|i| channels.get(i)?.logo.as_deref());
         self.logos.want(logos);

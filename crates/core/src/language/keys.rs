@@ -20,20 +20,32 @@ pub fn commands(line: &str) -> Vec<Command> {
             Some((text, after)) => (text, Some(after)),
             None => (rest, None),
         };
-        let text = text.trim();
-        if !text.is_empty() {
-            match commands.last_mut() {
-                Some(command) if command.action.is_empty() => command.action = text.into(),
-                _ => commands.push(Command { keys: Vec::new(), action: text.into() }),
-            }
-        }
+        add_action(&mut commands, text.trim());
         let Some(after) = key else { return commands };
         let (key, next) = after.split_once(']').unwrap_or((after, ""));
-        match commands.last_mut() {
-            Some(command) if command.action.is_empty() => command.keys.push(key.trim().into()),
-            _ => commands.push(Command { keys: vec![key.trim().into()], action: String::new() }),
-        }
+        add_key(&mut commands, key.trim());
         rest = next;
+    }
+}
+
+/// `text`, unless empty, as what the last command's keys do, if they do
+/// nothing yet, else as a command without keys.
+fn add_action(commands: &mut Vec<Command>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    match commands.last_mut() {
+        Some(command) if command.action.is_empty() => command.action = text.into(),
+        _ => commands.push(Command { keys: Vec::new(), action: text.into() }),
+    }
+}
+
+/// `key` as one more key of the last command, if it does nothing yet,
+/// else as the first key of a new command.
+fn add_key(commands: &mut Vec<Command>, key: &str) {
+    match commands.last_mut() {
+        Some(command) if command.action.is_empty() => command.keys.push(key.into()),
+        _ => commands.push(Command { keys: vec![key.into()], action: String::new() }),
     }
 }
 

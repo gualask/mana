@@ -1,5 +1,6 @@
 //! Text drawing with glyphs rasterized on demand into the renderer's atlas.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -88,6 +89,35 @@ impl Text {
     pub fn width(&mut self, r: &mut Renderer, px: f32, text: &str) -> f32 {
         let size = glyph_size(px);
         text.chars().map(|ch| self.glyph(r, ch, size).advance).sum()
+    }
+
+    /// `text` as it fits in `width` at `px`: whole, else its start, cut
+    /// with «…».
+    pub fn fit<'a>(&mut self, r: &mut Renderer, px: f32, text: &'a str, width: f32) -> Cow<'a, str> {
+        if self.width(r, px, text) <= width {
+            return Cow::Borrowed(text);
+        }
+        let (room, size) = (width - self.width(r, px, "…"), glyph_size(px));
+        let (mut used, mut end) = (0.0, 0);
+        for (at, ch) in text.char_indices() {
+            used += self.glyph(r, ch, size).advance;
+            if used > room {
+                break;
+            }
+            end = at + ch.len_utf8();
+        }
+        Cow::Owned(format!("{}…", text[..end].trim_end()))
+    }
+
+    /// The height of a line of text at `px`, from its ascent to its descent,
+    /// as `draw` places it under its top.
+    pub fn line_height(&self, px: f32) -> f32 {
+        self.font.as_scaled(self.scale(glyph_size(px))).height()
+    }
+
+    /// How far under its top a line of text at `px` has its baseline.
+    pub fn ascent(&self, px: f32) -> f32 {
+        self.font.as_scaled(self.scale(glyph_size(px))).ascent()
     }
 
     fn glyph(&mut self, r: &mut Renderer, ch: char, size: u16) -> Glyph {

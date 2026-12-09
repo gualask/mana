@@ -20,9 +20,6 @@ mod keyboard;
 
 /// Results shown at once; the list scrolls past them.
 const RESULT_ROWS: usize = 11;
-/// Characters of a result's title shown, so that the name of its source
-/// fits after it.
-const TITLE_CHARACTERS: usize = 44;
 
 /// What the search asks the app to do.
 pub(super) enum Done {
@@ -137,7 +134,7 @@ impl Search {
             r.rect(x, y, w, h, if key == self.key && !self.on_results { FOCUS } else { ROW });
             hits.add(x, y, w, h, Target::Key(key));
             let px = if span > 1 { 30.0 } else { 40.0 };
-            t.draw(r, x + 24.0 * s, y + (88.0 - px * 1.3) / 2.0 * s, px * s, TEXT, &key_label(key, language));
+            t.draw(r, x + 24.0 * s, y + (h - t.line_height(px * s)) / 2.0, px * s, TEXT, &key_label(key, language));
         }
         self.draw_results(r, t, s, hits, language);
         super::footer::draw(r, t, s, &text!(language, "search-footer"));
@@ -152,19 +149,11 @@ impl Search {
             let (h, focused) = (row - 6.0 * s, self.on_results && i == self.result);
             r.rect(x, top, w, h, if focused { FOCUS } else { ROW });
             hits.add(x, top, w, h, Target::Found(i));
-            let mut at = x + 20.0 * s;
-            if let Some(time) = channel_list::starts(channel, now) {
-                at += t.draw(r, at, top + 12.0 * s, 30.0 * s, time_colour(channel, now), &time) + 16.0 * s;
-            }
-            let title: String = channel.title(language).chars().take(TITLE_CHARACTERS).collect();
-            let colour = if channel.play.is_ok() { TEXT } else { MUTED };
-            at += t.draw(r, at, top + 12.0 * s, 30.0 * s, colour, &title);
-            if let Ok(Play::Source(selection) | Play::Signals(selection)) = &channel.play {
-                t.draw(r, at + 16.0 * s, top + 16.0 * s, 24.0 * s, MUTED, &selection.source.name);
-            }
+            draw_result(r, t, s, channel, (x + 20.0 * s, top, x + w - 20.0 * s), now, language);
         }
         if let Some(notice) = &self.notice {
-            t.draw(r, x, (260.0 + RESULT_ROWS as f32 * 64.0 + 8.0) * s, 26.0 * s, ERROR, notice);
+            let notice = t.fit(r, 26.0 * s, notice, w);
+            t.draw(r, x, (260.0 + RESULT_ROWS as f32 * 64.0 + 8.0) * s, 26.0 * s, ERROR, &notice);
         }
     }
 
@@ -175,6 +164,28 @@ impl Search {
         } else {
             text!(language, "search-hint")
         }
+    }
+}
+
+/// A result's text from `(x, top)` to `right`: when the event starts, if
+/// it is one, its name, then the name of its source, if it has one; the
+/// name cut to leave room for the source's.
+fn draw_result(r: &mut Renderer, t: &mut Text, s: f32, channel: &Channel, (x, top, right): (f32, f32, f32), now: i64, language: Language) {
+    let mut at = x;
+    if let Some(time) = channel_list::starts(channel, now) {
+        at += t.draw(r, at, top + 12.0 * s, 30.0 * s, time_colour(channel, now), &time) + 16.0 * s;
+    }
+    let source = match &channel.play {
+        Ok(Play::Source(selection) | Play::Signals(selection)) => Some(selection.source.name.as_str()),
+        _ => None,
+    };
+    let source_width = source.map_or(0.0, |name| t.width(r, 24.0 * s, name) + 16.0 * s);
+    let title = channel.title(language);
+    let title = t.fit(r, 30.0 * s, &title, right - source_width - at);
+    let colour = if channel.play.is_ok() { TEXT } else { MUTED };
+    at += t.draw(r, at, top + 12.0 * s, 30.0 * s, colour, &title);
+    if let Some(name) = source {
+        t.draw(r, at + 16.0 * s, top + 16.0 * s, 24.0 * s, MUTED, name);
     }
 }
 
