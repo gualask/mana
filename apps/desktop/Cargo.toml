@@ -21,8 +21,8 @@ mana-core = { path = "../../crates/core", features = ["decoder"] }
 rune = { git = "https://github.com/anomalyco/rune", branch = "dev", default-features = false, features = ["tooling", "accessibility", "embedded-fonts", "metal-backend", "dbus", "x11", "wayland-csd-title"] }
 url = "2"
 
-# The pool of CoreVideo buffers the decoder writes into (backend/pictures.rs),
-# at the versions Rune uses.
+# The pool of CoreVideo buffers the decoder writes into (backend/pictures.rs)
+# and the languages the user prefers (locale.rs), at the versions Rune uses.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFLocale", "CFNumber", "CFString"] }
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }

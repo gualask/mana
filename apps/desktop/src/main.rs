@@ -18,6 +18,7 @@
 mod app;
 mod awake;
 mod backend;
+mod locale;
 mod view;
 
 use std::path::PathBuf;

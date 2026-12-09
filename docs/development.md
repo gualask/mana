@@ -33,8 +33,9 @@ page for the phone, and is then kept in the app's data folder
 there, and used from then on; `--list` wins for that start only and is not
 kept, as `list` in the
 [TV's settings](tv-app.md#files-and-settings-on-the-tv). «Automatic»
-follows the system's locale, read as the TV app's desktop build reads it
-([language](tv-app.md#language)).
+follows the language the user prefers for the system's interface on macOS
+and Windows, elsewhere `LC_ALL`, `LC_MESSAGES` or `LANG`
+([locale.rs](../apps/desktop/src/locale.rs)).
 The app opens on a home screen, as the TV does, and its keys are the
 remote's: the arrows move by a row, Page Up and Page Down by a page, right
 goes to «Search» and «Settings»; Enter chooses, and over a video opens the

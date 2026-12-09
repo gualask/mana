@@ -116,7 +116,7 @@ impl Setup {
 /// The language `choice` gives: the system's with Automatic, as the TV's
 /// on the TV.
 pub(super) fn resolved(choice: Choice) -> Language {
-    language::resolve(choice, Some(&Language::environment_locale())).0
+    language::resolve(choice, Some(&crate::locale::system())).0
 }
 
 impl App {
