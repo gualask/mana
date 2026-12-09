@@ -4,6 +4,7 @@
 
 pub mod channel_list;
 mod folders;
+mod footer;
 pub mod gfx;
 mod hits;
 mod home;

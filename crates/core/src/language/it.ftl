@@ -133,22 +133,20 @@ demux-rewind = impossibile tornare all'inizio del file: { $detail }
 
 ## Signals
 
-signals-title = Segnali
+signals-title = Segnali di { $name }
 signals-asking = Cerco i segnali…
-signals-not-started = Inizio { $time } · i segnali potrebbero non essere ancora in onda
+signals-not-started = Inizio { $time }. I segnali potrebbero non essere ancora in onda
 signals-in-use = in uso
 signals-failed = non va
 
 ## Home screen
 
-home-subtitle = Prova di fattibilità · canali della lista, poi clip e dirette di prova
-home-position = { $focus } di { $count }
+home-subtitle = Prova di fattibilità: canali della lista, poi clip e dirette di prova
+position = { $focus } di { $count }
 home-empty = Nessun canale, né clip in { $clips } o { $data }
-home-footer = OK per riprodurre, poi OK per i canali, su o giù per il pannello, destra per la qualità · destra qui per Cerca e Impostazioni · Indietro per uscire
 home-list-downloading = Lista dei canali in arrivo…
 home-list-unavailable = Lista dei canali non disponibile: { $reason }
 home-list-not-set = Nessuna lista: impostala da Impostazioni →
-home-folder-footer = OK per riprodurre · Indietro per la lista
 
 ## Folders
 
@@ -168,12 +166,12 @@ search-found = { $count ->
     [one] 1 trovato
    *[other] { $count } trovati
 }
-search-footer = OK per scrivere · destra dalla tastiera ai risultati, sinistra per tornare · OK su un risultato per riprodurlo · Indietro per chiudere
+search-footer = [↑] [↓] [←] [→] naviga  [OK] seleziona  [Indietro] chiude
 
 ## While watching
 
-channels-header = Canali · { $focus } di { $count }
-channels-folder-header = { $folder } · { $focus } di { $count }
+channels-header = Canali
+channels-footer = [↑] [↓] naviga  [←] [→] pagina  [OK] seleziona  [Indietro] chiude
 state-starting = Avvio
 state-playing = In riproduzione
 state-ending = Fine
@@ -188,7 +186,7 @@ quality-in-use = in uso
 ## Settings
 
 settings = Impostazioni
-settings-footer = Su o giù per scegliere · OK per aggiornare la lista o cambiare lingua · Indietro per tornare ai canali
+settings-footer = [↑] [↓] naviga  [OK] seleziona  [Indietro] chiude
 settings-channel-list = Lista dei canali
 settings-list-not-set = non impostata
 settings-list-from-file = La riga «{ $key }» in { $file } vince sull'URL del telefono
@@ -225,7 +223,7 @@ notice-test-list-refused = Non salvata: la TV usa la lista di prova { $file }.
 
 phone-no-network = Nessuna rete: collega la TV
 phone-no-free-port = nessuna porta libera tra { $first } e { $last }
-phone-title = Mana · lista dei canali
+phone-title = Lista dei canali di Mana
 phone-heading = Lista dei canali
 phone-in-use = In uso sulla TV
 phone-change = Cambia indirizzo
@@ -240,16 +238,16 @@ phone-closed-meanwhile = Impostazioni chiuse sulla TV: guarda la TV per l'esito.
 
 desktop-list-not-set = Nessuna lista: scrivi il suo indirizzo nelle Impostazioni
 desktop-settings-address = Indirizzo di una nuova lista (TOML)
-desktop-settings-hint = ↑ ↓ scegli · Invio prende l'indirizzo, aggiorna la lista o cambia lingua · ← → lingua · Esc indietro
+desktop-settings-hint = [↑] [↓] naviga  [Invio] seleziona  [Esc] chiude
 desktop-notice-loaded = Lista caricata: { $count ->
     [one] { $count } canale
    *[other] { $count } canali
     }, ma non resterà al prossimo avvio
 desktop-notice-not-saved = Non salvata: { $reason }. Mana tiene la lista di prima.
 desktop-notice-no-address = Nessun indirizzo: scrivilo qui sopra
-desktop-hint = ↑ ↓ riga · ← → pagina · Invio sceglie · Esc indietro · Spazio pausa · + − volume · M muto
-desktop-home-hint = ↑ ↓ riga · Pag ↑ ↓ pagina · → Cerca e Impostazioni · Invio sceglie · Esc indietro · + − volume · M muto
-desktop-search-header = Cerca «{ $query }» · { $focus } di { $count }
-desktop-search-hint = Scrivi per cercare · ↑ ↓ risultato · Pag ↑ ↓ pagina · Invio riproduce · Esc chiude
+desktop-hint = [↑] [↓] naviga  [←] [→] pagina  [Invio] seleziona  [Esc] indietro  [Spazio] pausa  [+] [−] volume  [M] muto
+desktop-home-hint = [↑] [↓] [←] [→] naviga  [Pag ↑] [Pag ↓] pagina  [Invio] seleziona  [Esc] indietro  [+] [−] volume  [M] muto
+desktop-search-header = Cerca «{ $query }»
+desktop-search-hint = [↑] [↓] naviga  [Pag ↑] [Pag ↓] pagina  [Invio] seleziona  [Esc] chiude
 desktop-muted = Muto
 desktop-folder = cartella

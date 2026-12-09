@@ -9,6 +9,7 @@ use mana_core::catalog::{Channel, ChannelError, Play};
 use mana_core::language::{Language, Localized};
 use mana_core::text;
 
+use super::footer;
 use super::gfx::{Color, Renderer};
 use super::hits::{Hits, Target};
 use super::logos::Logos;
@@ -16,7 +17,11 @@ use super::text::Text;
 use super::{BACKGROUND as PANEL, ERROR, FOCUS, MUTED, OK, TEXT};
 use mana_core::clock;
 
-const VISIBLE_ROWS: usize = 12;
+/// Eleven, so that a note and the line of keys fit under them.
+const VISIBLE_ROWS: usize = 11;
+/// The panel's width in 1080p pixels, as wide as its line of keys; the
+/// signals' menu, which opens in its place, is as wide.
+pub const PANEL_WIDTH: f32 = 880.0;
 /// Rows moved by Left/Right.
 pub const PAGE: isize = 10;
 /// Rows beyond the visible ones whose logos are fetched ahead, each way.
@@ -147,14 +152,21 @@ impl ChannelList {
     /// scales the 1080p layout to the surface. Asks for the logos of the
     /// visible rows, then of the rows around them; records the rows in `hits`.
     /// A channel that cannot be played is dimmed; the reason it did not,
-    /// once asked, shows under the rows, else the folder's status. The
-    /// header names the folder, if these are its events.
+    /// once asked, shows under the rows, else the folder's status; then the
+    /// line of keys. The header names the folder, if these are its events.
     pub fn draw(&self, r: &mut Renderer, t: &mut Text, logos: &mut Logos, s: f32, hits: &mut Hits, language: Language) {
-        let (x, y, w, row) = (60.0 * s, 120.0 * s, 720.0 * s, 64.0 * s);
+        let (x, y, w, row) = (60.0 * s, 120.0 * s, PANEL_WIDTH * s, 64.0 * s);
         let below = self.below(language);
-        let below_height = if below.is_some() { 56.0 } else { 0.0 };
-        r.rect(x, y, w, (VISIBLE_ROWS as f32 * 64.0 + 120.0 + below_height) * s, PANEL.with_alpha(0.85));
-        t.draw(r, x + 30.0 * s, y + 24.0 * s, 32.0 * s, MUTED, &self.header(language));
+        let (keys, keys_width) = (text!(language, "channels-footer"), w - 60.0 * s);
+        let rows_end = y + 90.0 * s + VISIBLE_ROWS as f32 * row;
+        let gap = if below.is_some() { 56.0 } else { 12.0 };
+        let keys_top = rows_end + gap * s;
+        let bottom = keys_top + footer::height(r, t, s, keys_width, &keys) + 16.0 * s;
+        r.rect(x, y, w, bottom - y, PANEL.with_alpha(0.85));
+        let (name, position) = self.header(language);
+        t.draw(r, x + 30.0 * s, y + 24.0 * s, 32.0 * s, MUTED, &name);
+        let position_x = x + w - 30.0 * s - t.width(r, 26.0 * s, &position);
+        t.draw(r, position_x, y + 28.0 * s, 26.0 * s, MUTED, &position);
         let (first, now) = (self.first, clock::now());
         let with_logos = room_for_logos(&self.channels);
         let text_x = if with_logos { x + 136.0 * s } else { x + 36.0 * s };
@@ -177,22 +189,19 @@ impl ChannelList {
             t.draw(r, title_x, top + 12.0 * s, 32.0 * s, colour, &label(channel, language));
         }
         if let Some((text, colour)) = below {
-            let top = y + 90.0 * s + VISIBLE_ROWS as f32 * row + 10.0 * s;
-            t.draw(r, x + 30.0 * s, top, 26.0 * s, colour, &text);
+            t.draw(r, x + 30.0 * s, rows_end + 10.0 * s, 26.0 * s, colour, &text);
         }
+        footer::draw_within(r, t, s, (x + 30.0 * s, keys_top), keys_width, &keys);
         if with_logos {
             self.want_logos(logos);
         }
     }
 
-    /// The header: the folder's name, if these are its events, and where
-    /// the focus is.
-    fn header(&self, language: Language) -> String {
-        let (focus, count) = (self.focus + 1, self.channels.len());
-        match &self.folder {
-            Some(folder) => text!(language, "channels-folder-header", folder = folder, focus = focus, count = count),
-            None => text!(language, "channels-header", focus = focus, count = count),
-        }
+    /// The header: the folder's name, if these are its events, else
+    /// «Channels»; and where the focus is, shown at its right.
+    fn header(&self, language: Language) -> (String, String) {
+        let name = self.folder.clone().unwrap_or_else(|| text!(language, "channels-header"));
+        (name, text!(language, "position", focus = self.focus + 1, count = self.channels.len()))
     }
 
     /// What shows under the rows, with its colour: why the focused channel

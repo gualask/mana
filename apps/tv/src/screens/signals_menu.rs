@@ -8,6 +8,7 @@ use mana_core::session::Program;
 use mana_core::session::signals::{Change, Menu};
 
 use super::App;
+use super::channel_list;
 use super::gfx::Renderer;
 use super::hits::{Hits, Target};
 use super::text::Text;
@@ -20,7 +21,7 @@ const ROWS: usize = 12;
 /// that failed marked, the reason of the focused one that failed below;
 /// `s` scales the 1080p layout. Records the rows in `hits`.
 pub fn draw(menu: &Menu, r: &mut Renderer, t: &mut Text, s: f32, hits: &mut Hits, language: Language) {
-    let (x, y, w, row) = (60.0 * s, 120.0 * s, 720.0 * s, 64.0 * s);
+    let (x, y, w, row) = (60.0 * s, 120.0 * s, channel_list::PANEL_WIDTH * s, 64.0 * s);
     let shown = menu.shown(language);
     let window = shown.window(ROWS);
     let count = window.len().max(1);

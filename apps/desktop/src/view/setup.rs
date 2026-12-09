@@ -31,7 +31,7 @@ pub(super) fn setup(app: &App) -> El {
         .child(el().h(12.0))
         .child(choice_row(app, Row::Refresh, refresh, busy))
         .child(choice_row(app, Row::Language, choice, false));
-    let hint = text(text!(language, "desktop-settings-hint")).font(DETAIL).color(t.text_secondary).wrap();
+    let hint = super::keys::keys(&text!(language, "desktop-settings-hint"));
     let page = col().gap(24.0).child(text(text!(language, "settings")).font(TITLE).color(t.text)).child(column).child(el().grow(1.0)).child(hint);
     super::screen(app, page)
 }

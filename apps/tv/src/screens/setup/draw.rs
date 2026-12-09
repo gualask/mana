@@ -61,8 +61,7 @@ impl App {
         let Some(setup) = &self.setup else { return };
         self.draw_list_state(setup, r, t, s, language);
         setup.draw_page(r, t, s, language);
-        let footer = text!(language, "settings-footer");
-        t.draw(r, 120.0 * s, 980.0 * s, 24.0 * s, MUTED, &footer);
+        super::super::footer::draw(r, t, s, &text!(language, "settings-footer"));
     }
 
     /// «Update list», dimmed while a download is waited for.

@@ -23,6 +23,7 @@ use rune::{Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, SurfaceFit, col, el, o
 use crate::app::{App, Focus, Kind, Row};
 
 mod info;
+mod keys;
 mod loader;
 mod quality;
 mod search;
@@ -62,11 +63,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 /// what the list's state says, the rows and the keys.
 fn home(app: &App) -> El {
     let t = tok::theme(true);
+    let (name, position) = title(app);
     let heading = col()
         .shrink()
         .gap(4.0)
         .child(text("Mana").font(TITLE).color(t.text))
-        .child(text(title(app)).font(NAME).color(t.text_secondary).truncate());
+        .child(text(name).font(NAME).color(t.text_secondary).truncate())
+        .child(text(position).font(DETAIL).color(t.text_secondary));
     let buttons = row()
         .gap(12.0)
         .child(button(app, Focus::Search, text!(app.language, "search")))
@@ -83,7 +86,7 @@ fn with_rows(app: &App, mut page: El, hint: String) -> El {
         page = page.child(text(status).font(DETAIL).color(t.text_secondary).wrap());
     }
     let rows = col().w(HOME_ROWS_WIDTH).grow(1.0).min_h(0.0).child(rows(app));
-    screen(app, page.child(rows).child(text(hint).font(DETAIL).color(t.text_secondary).wrap()))
+    screen(app, page.child(rows).child(keys::keys(&hint)))
 }
 
 /// A screen without a video, as on the TV: `page` within its margins, over
@@ -149,10 +152,18 @@ fn rows(app: &App) -> El {
 
 fn list(app: &App) -> El {
     let t = tok::theme(true);
-    let heading = row().w_full().px(16.0).pb(12.0).child(text(title(app)).font(HEADING).color(t.text).truncate());
+    let (name, position) = title(app);
+    let heading = row()
+        .w_full()
+        .px(16.0)
+        .pb(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(text(name).font(HEADING).color(t.text).truncate())
+        .child(el().grow(1.0))
+        .child(text(position).font(NAME).color(t.text_secondary));
     let scroll = rows(app);
-    // A column's child: its width is the panel's, so it wraps within it.
-    let hint = text(text!(app.language, "desktop-hint")).font(DETAIL).color(t.text_secondary).wrap().px(16.0);
+    let hint = keys::keys(&text!(app.language, "desktop-hint")).px(16.0);
     col()
         .key("panel")
         .absolute(0.0, 0.0)
@@ -170,17 +181,16 @@ fn list(app: &App) -> El {
         .child(hint)
 }
 
-/// The level shown, by kind, with the focused row's place among its rows.
-fn title(app: &App) -> String {
+/// The level shown, by kind, and the focused row's place among its rows.
+fn title(app: &App) -> (String, String) {
     let level = app.levels.top();
     let (focus, count) = ((level.focus + 1).min(level.rows.len()), level.rows.len());
-    match &level.kind {
-        Kind::List => text!(app.language, "channels-header", focus = focus, count = count),
-        Kind::Folder(folder) => {
-            text!(app.language, "channels-folder-header", folder = folder.title(app.language).as_ref(), focus = focus, count = count)
-        }
-        Kind::Search => text!(app.language, "desktop-search-header", query = app.search.query.text.trim(), focus = focus, count = count),
-    }
+    let name = match &level.kind {
+        Kind::List => text!(app.language, "channels-header"),
+        Kind::Folder(folder) => folder.title(app.language).into_owned(),
+        Kind::Search => text!(app.language, "desktop-search-header", query = app.search.query.text.trim()),
+    };
+    (name, text!(app.language, "position", focus = focus, count = count))
 }
 
 /// Row `i`, with room for a logo if `with_logos`.

@@ -140,8 +140,7 @@ impl Search {
             t.draw(r, x + 24.0 * s, y + (88.0 - px * 1.3) / 2.0 * s, px * s, TEXT, &key_label(key, language));
         }
         self.draw_results(r, t, s, hits, language);
-        let footer = text!(language, "search-footer");
-        t.draw(r, 120.0 * s, 980.0 * s, 24.0 * s, MUTED, &footer);
+        super::footer::draw(r, t, s, &text!(language, "search-footer"));
     }
 
     fn draw_results(&self, r: &mut Renderer, t: &mut Text, s: f32, hits: &mut Hits, language: Language) {

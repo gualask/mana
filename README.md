@@ -67,7 +67,7 @@ While watching:
 | Right | opens the quality menu, on live streams that offer more than one |
 | Left | opens the signals of the channel or event, when its source gives several |
 | Play or Pause | pauses; pressed again, the channel starts again from the live point |
-| Back | closes the list or menu; otherwise stops playback |
+| Back | in the list, leaves the folder open in it, then closes the list; closes a menu; otherwise stops playback |
 
 ## Status
 

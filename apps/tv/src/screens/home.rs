@@ -133,9 +133,10 @@ impl App {
             t.draw(r, 120.0 * s, 226.0 * s, 24.0 * s, MUTED, &status);
         } else if self.rows() > VISIBLE_ROWS {
             let (focus, rows) = (self.focus + 1, self.rows());
-            t.draw(r, 120.0 * s, 226.0 * s, 24.0 * s, MUTED, &text!(language, "home-position", focus = focus, count = rows));
+            t.draw(r, 120.0 * s, 226.0 * s, 24.0 * s, MUTED, &text!(language, "position", focus = focus, count = rows));
         }
-        if self.rows() == 0 {
+        // An open folder's status says why it has no events.
+        if self.rows() == 0 && self.folder.is_none() {
             let empty = text!(language, "home-empty", clips = CLIPS_DIR, data = DATA_DIR);
             t.draw(r, 120.0 * s, 280.0 * s, 32.0 * s, MUTED, &empty);
         }
@@ -144,8 +145,6 @@ impl App {
         if let Some(message) = &self.message {
             t.draw(r, 120.0 * s, 900.0 * s, 28.0 * s, ERROR, &message.text(language));
         }
-        let footer = if self.folder.is_some() { text!(language, "home-folder-footer") } else { text!(language, "home-footer") };
-        t.draw(r, 120.0 * s, 980.0 * s, 24.0 * s, MUTED, &footer);
     }
 
     /// «Search» and «Settings», at the top right.

@@ -10,7 +10,7 @@
 //! apps; the `text!` macro takes one by its id. The tests check that both
 //! catalogs have the same messages with the same variables, and that every
 //! `text!` in the workspace names a message that exists, with the variables
-//! the message uses.
+//! the message uses. A line of keys marks its keys with brackets (`keys`).
 
 use std::sync::LazyLock;
 
@@ -20,6 +20,7 @@ use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 use crate::log::log;
 
 mod choice;
+pub mod keys;
 #[cfg(test)]
 mod tests;
 

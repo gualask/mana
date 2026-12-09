@@ -135,22 +135,20 @@ demux-rewind = cannot go back to the start of the file: { $detail }
 
 ## Signals
 
-signals-title = Signals
+signals-title = Signals for { $name }
 signals-asking = Looking for the signals…
 signals-in-use = in use
 signals-failed = does not play
-signals-not-started = Starts { $time } · the signals may not be on air yet
+signals-not-started = Starts { $time }. The signals may not be on air yet
 
 ## Home screen
 
-home-subtitle = Feasibility test · the list's channels, then test clips and live streams
-home-position = { $focus } of { $count }
+home-subtitle = Feasibility test: the list's channels, then test clips and live streams
+position = { $focus } of { $count }
 home-empty = No channels, and no clips in { $clips } or { $data }
-home-footer = OK to play, then OK for the channels, up or down for the panel, right for the quality · right here for Search and Settings · Back to exit
 home-list-downloading = Channel list on its way…
 home-list-unavailable = Channel list unavailable: { $reason }
 home-list-not-set = No list: set it in Settings →
-home-folder-footer = OK to play · Back to the list
 
 ## Folders
 
@@ -170,12 +168,12 @@ search-found = { $count ->
     [one] 1 found
    *[other] { $count } found
 }
-search-footer = OK to type · right from the keyboard to the results, left back · OK on a result to play it · Back to close
+search-footer = [↑] [↓] [←] [→] navigate  [OK] select  [Back] close
 
 ## While watching
 
-channels-header = Channels · { $focus } of { $count }
-channels-folder-header = { $folder } · { $focus } of { $count }
+channels-header = Channels
+channels-footer = [↑] [↓] navigate  [←] [→] page  [OK] select  [Back] close
 state-starting = Starting
 state-playing = Playing
 state-ending = Ending
@@ -190,7 +188,7 @@ quality-in-use = in use
 ## Settings
 
 settings = Settings
-settings-footer = Up or down to choose · OK to update the list or change the language · Back to return to the channels
+settings-footer = [↑] [↓] navigate  [OK] select  [Back] close
 settings-channel-list = Channel list
 settings-list-not-set = not set
 settings-list-from-file = The «{ $key }» line in { $file } wins over the phone's URL
@@ -227,7 +225,7 @@ notice-test-list-refused = Not saved: the TV uses the test list { $file }.
 
 phone-no-network = No network: connect the TV
 phone-no-free-port = no free port between { $first } and { $last }
-phone-title = Mana · channel list
+phone-title = Mana channel list
 phone-heading = Channel list
 phone-in-use = In use on the TV
 phone-change = Change address
@@ -242,16 +240,16 @@ phone-closed-meanwhile = Settings closed on the TV: look at the TV for the outco
 
 desktop-list-not-set = No list: type its address in Settings
 desktop-settings-address = Address of a new list (TOML)
-desktop-settings-hint = ↑ ↓ choose · Enter takes the address, updates the list or changes the language · ← → language · Esc back
+desktop-settings-hint = [↑] [↓] navigate  [Enter] select  [Esc] close
 desktop-notice-loaded = List loaded: { $count ->
     [one] { $count } channel
    *[other] { $count } channels
     }, but it will not stay for the next start
 desktop-notice-not-saved = Not saved: { $reason }. Mana keeps the previous list.
 desktop-notice-no-address = No address: type it above
-desktop-hint = ↑ ↓ row · ← → page · Enter chooses · Esc back · Space pause · + − volume · M mute
-desktop-home-hint = ↑ ↓ row · Page ↑ ↓ page · → Search and Settings · Enter chooses · Esc back · + − volume · M mute
-desktop-search-header = Search «{ $query }» · { $focus } of { $count }
-desktop-search-hint = Type to search · ↑ ↓ result · Page ↑ ↓ page · Enter plays · Esc closes
+desktop-hint = [↑] [↓] navigate  [←] [→] page  [Enter] select  [Esc] back  [Space] pause  [+] [−] volume  [M] mute
+desktop-home-hint = [↑] [↓] [←] [→] navigate  [Page ↑] [Page ↓] page  [Enter] select  [Esc] back  [+] [−] volume  [M] mute
+desktop-search-header = Search «{ $query }»
+desktop-search-hint = [↑] [↓] navigate  [Page ↑] [Page ↓] page  [Enter] select  [Esc] close
 desktop-muted = Muted
 desktop-folder = folder

@@ -179,7 +179,7 @@ impl Menu {
         let rows = candidates.iter().enumerate().map(|(i, candidate)| Signal { label: candidate.label(i), mark: self.mark(candidate, language) });
         let focused = candidates.get(self.focus).and_then(Candidate::id).and_then(|id| self.failed.get(id));
         Shown {
-            title: format!("{} · {}", text!(language, "signals-title"), self.name),
+            title: text!(language, "signals-title", name = &self.name),
             not_started: not_started.map(|at| text!(language, "signals-not-started", time = clock::time(at, now))),
             note,
             rows: rows.collect(),
@@ -249,7 +249,7 @@ mod tests {
         let shown = three().shown(Language::English);
         let labels: Vec<&str> = shown.rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(labels, ["Main", "b", "3"]);
-        assert_eq!(shown.title, "Signals · Event");
+        assert_eq!(shown.title, "Signals for Event");
         assert!(shown.note.is_none() && shown.not_started.is_none());
     }
 
