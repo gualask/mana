@@ -61,6 +61,10 @@ note in `licenses/ffmpeg/`; next to the IPK, in `dist/`, goes the
 corresponding source `ffmpeg-9.0.2.tar.xz`. The TV's FFmpeg is not used: its
 ABI changes from one webOS generation to the next.
 
+The app's icons are the two files beside `package.py`, `icon.png` and
+`largeIcon.png`, which [icon.py](../tools/art/icon.py) makes of the
+[sizes webOS asks for](sources/tv-lg.md#icons-and-screen-size).
+
 ## Files and settings on the TV
 
 The TV empties `/tmp` at every power-off; clips and `.stream` files saved in

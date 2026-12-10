@@ -33,7 +33,6 @@ import tarfile
 import tempfile
 import time
 import tomllib
-import zlib
 from pathlib import Path
 
 import elf
@@ -52,29 +51,12 @@ VENDOR = 'Mana'
 # Libraries of the firmware the app and FFmpeg may link: glibc's, in every
 # webOS. What the app opens at run time is checked by tools/webos/firmware.py.
 FIRMWARE_LIBRARIES = {'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1', 'libgcc_s.so.1'}
-ICON_BACKGROUND = (0x10, 0x13, 0x1a)
-ICON_ACCENT = (0x2d, 0x6c, 0xdf)
 
 
-def png(size):
-    """A play symbol on a dark square, generated so no artwork is bundled."""
-    rows = []
-    for y in range(size):
-        row = bytearray([0])
-        for x in range(size):
-            # Triangle pointing right, centred, with height half the icon.
-            u, v = (x + 0.5) / size, (y + 0.5) / size
-            inside = 0.36 <= u <= 0.70 and abs(v - 0.5) <= (0.70 - u) * 0.75
-            row += bytes(ICON_ACCENT if inside else ICON_BACKGROUND)
-        rows.append(bytes(row))
-
-    def chunk(kind, data):
-        body = kind + data
-        return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body))
-
-    header = struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0)
-    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
-            + chunk(b'IDAT', zlib.compress(b''.join(rows), 9)) + chunk(b'IEND', b''))
+def icon(name):
+    """An icon of the app, beside this file: icon.png, 80 pixels wide, and
+    largeIcon.png, 130, both made by tools/art/icon.py."""
+    return Path(__file__).with_name(name).read_bytes()
 
 
 def tar_gz(files, mtime):
@@ -162,8 +144,8 @@ def app_files(binary, version):
     return [
         (f'{APP_DIR}/appinfo.json', json.dumps(appinfo, indent=2).encode(), 0o644),
         (f'{APP_DIR}/{APP_NAME}', binary, 0o755),
-        (f'{APP_DIR}/icon.png', png(80), 0o644),
-        (f'{APP_DIR}/largeIcon.png', png(130), 0o644),
+        (f'{APP_DIR}/icon.png', icon('icon.png'), 0o644),
+        (f'{APP_DIR}/largeIcon.png', icon('largeIcon.png'), 0o644),
         (f'usr/palm/packages/{APP_ID}/packageinfo.json', json.dumps(packageinfo, indent=2).encode(), 0o644),
     ]
 

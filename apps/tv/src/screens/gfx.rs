@@ -100,7 +100,7 @@ impl Renderer {
             );
             texture_parameters(&gl);
 
-            // About 1 MB, uploaded once.
+            // About 8 MB, uploaded once.
             let picture = look::background();
             let background = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(background));

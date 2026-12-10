@@ -19,7 +19,7 @@ Full copies of documents that cannot be redistributed are in
   B1.
 - [LG TVs](tv-lg.md): SoCs and cores of TVs with webOS 6 or later, how other
   native apps are built, system libraries from webOS 6 onwards, remote and
-  Magic Remote pointer.
+  Magic Remote pointer, icons and screen size.
 - [Performance](performance.md): compositor and redraw, feeding data to
   Starfish, TLS and AES decryption on 32-bit ARM, memory of the process.
 - [Starfish](starfish.md): presented position against an estimated clock,

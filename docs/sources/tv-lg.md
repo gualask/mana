@@ -113,3 +113,16 @@ Consulted and measured on the B1 on 21 November 2026.
   hides the pointer while a click is pressed
   ([app.c](https://github.com/stremio-origin/webos/blob/main/src/core/app.c)),
   official.
+
+## Icons and screen size
+
+Consulted on 9 December 2026.
+
+- `appinfo.json` asks for `icon`, a PNG of 80×80 pixels, and takes a
+  `largeIcon` of 130×130
+  ([appinfo.json](https://webostv.developer.lge.com/develop/references/appinfo-json),
+  official). On the B1 the Homebrew Channel, YouTube and Live TV carry both,
+  the Homebrew Channel's with transparency.
+- On the B1, a 4K panel, the app's surface is 1920×1080 pixels (SDL's
+  drawable size, in the app's log): a larger picture is only scaled down.
+  This is why the background of the screens is 1920×1080.

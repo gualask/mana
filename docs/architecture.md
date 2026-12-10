@@ -179,7 +179,7 @@ crates/core/                # mana-core: no platform dependency; of the screens,
     source/                 # source files: contract (mod.rs), reading (reading.rs), templates (template.rs), errors (error.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs, recipe calls in validate/calls.rs), engine (run/: flows and limits, failures, values and templates, operations, with list.map, the formats they read and AES in ops/)
     catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), the list's state and a download's outcome as the screens say them (update/state.rs), folders of the sources' catalogues and what the screens say of them (folder.rs, their copies on disk in folder/copies.rs), search by name in the list and the folders' saved copies (search.rs), logo thumbnails (logos.rs, kept on disk by logos/cache.rs), device identifier
     language/               # Fluent catalogs (en.ftl, it.ftl) and text! (mod.rs), the viewer's choice and the language in use (choice.rs); tests.rs checks the catalogs against every text! in the workspace
-    look.rs                 # the background of the screens without a video (look/background.png) and the loader (look/loader.rs), shared by both apps
+    look.rs                 # the background of the screens without a video (look/background.jpg) and the loader (look/loader.rs), shared by both apps
     net.rs, log.rs, adts.rs, clock.rs (local time of events, with clock.c, and RFC 3339 dates), files.rs (files of the data folder written whole)
 apps/
   tv/                       # mana-tv, binary `mana`

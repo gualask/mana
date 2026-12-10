@@ -14,7 +14,9 @@ repository is organized. Building and installing on the TV are covered in
   [tools/webos/target.py](../tools/webos/target.py), an LLVM `objdump`
   (the macOS one or `llvm-objdump`), and a TV with root and SSH.
 - For the lab and the tools: Python 3.11 or later, Node and FFmpeg in the
-  PATH.
+  PATH; to make the background again
+  ([tools/art/background.py](../tools/art/background.py)), libjpeg-turbo's
+  `cjpeg` too.
 
 ## Desktop app
 
@@ -115,7 +117,7 @@ apps/desktop/             desktop app, beta (`mana-desktop`): Rune window, backe
 config/examples/          source files of the lab's chains; rejected/: one case per validation rule
 schemas/                  JSON Schema of the source files, for editors
 tools/webos/              build, checks, package and installation for the TV
-tools/art/                the background of the screens without a video (background.py makes crates/core/src/look/background.png)
+tools/art/                the pictures the apps carry, each made from the one beside its script: the background of the screens without a video (background.py makes crates/core/src/look/background.jpg) and the TV's icons (icon.py makes tools/webos/icon.png and largeIcon.png)
 dev/lab/                  server, generated media and standalone test clients
 dev/tv/                   tests on the TV: clips, sync, channels, live streams, screenshots, CPU profile and costs
 docs/                     documentation and work list
