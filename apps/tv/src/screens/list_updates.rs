@@ -33,14 +33,16 @@ impl App {
     pub fn refresh(&mut self) {
         self.languages.refresh();
         self.refresh_signals();
-        self.take_catalogues();
         self.take_phone_request();
         while let Some(update) = self.updater.as_mut().and_then(Updater::poll) {
             self.answer_phone(&update);
             if let update::Outcome::Channels { channels, .. } = update.outcome {
+                self.folders.list_changed(&channels);
                 self.replace_channels(channels);
+                self.refresh_search();
             }
         }
+        self.take_catalogues();
         self.sync_page();
     }
 

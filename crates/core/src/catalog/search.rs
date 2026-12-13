@@ -1,8 +1,8 @@
 //! Finding channels and events by name: the text typed against each one's
 //! title and group, regardless of case and accents, so that `serie a`
 //! finds the matches of Serie A and `fior` Monza - Fiorentina. What is
-//! searched is the list's channels and the events of the folders' saved
-//! copies, read when the search opens: no request goes to the network.
+//! searched is the active list and its fresh in-memory catalogues. Typing
+//! filters the index locally as the catalogues arrive.
 
 use super::folder::Folders;
 use super::{Channel, Folder, Play, by_start};
@@ -19,10 +19,9 @@ pub struct Index {
 }
 
 impl Index {
-    /// The channels of `list` and the events of its folders' copies that
-    /// `folders` keeps.
+    /// The channels and events currently available for this list.
     pub fn of_list(list: &[Channel], folders: &Folders) -> Self {
-        Self::new(pool(list, |folder| folders.saved(folder)))
+        Self::new(pool(list, |folder| folders.events(folder)))
     }
 
     pub fn new(channels: Vec<Channel>) -> Self {
@@ -42,6 +41,11 @@ impl Index {
     }
 }
 
+/// Keep the same channel when results change, otherwise focus the first.
+pub fn result_focus(found: &[Channel], previous: Option<&Channel>) -> usize {
+    previous.and_then(|old| found.iter().position(|channel| channel == old)).unwrap_or(0)
+}
+
 /// Whether `query` has a word to search: one without finds nothing, and
 /// the screens say what to type instead.
 pub fn has_words(query: &str) -> bool {
@@ -51,13 +55,21 @@ pub fn has_words(query: &str) -> bool {
 /// What the search looks in: the channels of `list` but its folders, then
 /// the events of the folders' `saved` copies by their start.
 fn pool(list: &[Channel], saved: impl Fn(&Folder) -> Option<Vec<Channel>>) -> Vec<Channel> {
-    let folder = |channel: &Channel| match &channel.play {
-        Ok(Play::Folder(folder)) => Some(folder.clone()),
-        _ => None,
-    };
-    let mut events: Vec<Channel> = list.iter().filter_map(folder).filter_map(|folder| saved(&folder)).flatten().collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut channels = Vec::new();
+    let mut events = Vec::new();
+    for channel in list {
+        let Ok(Play::Folder(folder)) = &channel.play else {
+            channels.push(channel.clone());
+            continue;
+        };
+        if seen.insert(&folder.cache_key) && let Some(mut found) = saved(folder) {
+            events.append(&mut found);
+        }
+    }
     by_start(&mut events);
-    list.iter().filter(|channel| folder(channel).is_none()).cloned().chain(events).collect()
+    channels.extend(events);
+    channels
 }
 
 /// `text` in lowercase, the accents of Latin letters taken off.
@@ -128,12 +140,12 @@ mod tests {
     }
 
     #[test]
-    fn the_list_channels_come_first_then_the_saved_events_by_start_and_never_the_folders() {
+    fn the_list_channels_come_first_then_the_current_events_by_start_and_never_the_folders() {
         let list = list::parse(&with_catalogue("127.0.0.1:9", &[]), || Some("d-1".into())).unwrap();
         let Some(Entry::Folder(folder)) = list.entries.into_iter().next() else { panic!("no folder") };
         let event = |name: &str, starts_at| Channel { starts_at, ..channel(name, "") };
         let opened = Channel { play: Ok(Play::Folder(folder.clone())), ..channel("Events", "") };
-        let unread = Channel { play: Ok(Play::Folder(Folder { name: "unread".into(), ..folder })), ..channel("Unread", "") };
+        let unread = Channel { play: Ok(Play::Folder(Folder { name: "unread".into(), cache_key: "unread".into(), ..folder })), ..channel("Unread", "") };
         let saved = |folder: &Folder| (folder.name != "unread").then(|| vec![event("Late", Some(2)), event("Untimed", None), event("Early", Some(1))]);
         let found = pool(&[opened, channel("Rai 1", ""), unread], saved);
         assert_eq!(names(&found), ["Rai 1", "Early", "Late", "Untimed"]);

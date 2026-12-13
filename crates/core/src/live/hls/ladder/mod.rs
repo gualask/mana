@@ -68,6 +68,8 @@ pub(super) struct Ladder {
     /// Lightest first.
     variants: Vec<Variant>,
     current: usize,
+    /// Keep automatic selection off a failing playlist while it recovers.
+    excluded_until: Vec<Option<Instant>>,
     fast: Average,
     slow: Average,
     went_up: Option<Instant>,
@@ -89,6 +91,7 @@ impl Ladder {
         stats.lock().unwrap().heights = heights(&variants);
         let mut ladder = Self {
             current: start(&variants),
+            excluded_until: vec![None; variants.len()],
             variants,
             fast: Average::new(FAST_HALF_LIFE),
             slow: Average::new(SLOW_HALF_LIFE),
@@ -105,6 +108,31 @@ impl Ladder {
         &self.variants[self.current].url
     }
 
+    fn available(&self, index: usize, now: Instant) -> bool {
+        self.excluded_until[index].is_none_or(|until| now >= until)
+    }
+
+    /// Check the viewer's choice on every retry. In Auto, after two
+    /// failures try the nearest lighter playlist, then a heavier one.
+    pub(super) fn retry_playlist(&mut self, failures: usize, now: Instant) -> Option<Url> {
+        self.follow_choice(|ladder| ladder.fallback(failures, now))
+    }
+
+    fn fallback(&mut self, failures: usize, now: Instant) -> Option<Url> {
+        if failures < 2 {
+            return None;
+        }
+        let next = (0..self.current).rev().chain(self.current + 1..self.variants.len())
+            .find(|&i| self.available(i, now) && self.variants[i].url != *self.current())?;
+        let failed = self.current().clone();
+        for (variant, until) in self.variants.iter().zip(&mut self.excluded_until) {
+            if variant.url == failed {
+                *until = Some(now + Duration::from_secs(30));
+            }
+        }
+        Some(self.switch(next, "playlist unavailable"))
+    }
+
     /// Counts a segment of `bytes` downloaded in `took`.
     pub(super) fn measure(&mut self, bytes: usize, took: Duration) {
         let seconds = took.max(MIN_DOWNLOAD).as_secs_f64();
@@ -118,23 +146,24 @@ impl Ladder {
     /// followed needs more than KEEP_SHARE of the estimate, heavier when
     /// one fits in UP_SHARE of it and the hold since going down is over.
     pub(super) fn choose(&mut self, now: Instant) -> Option<Url> {
-        if let Some(chosen) = self.chosen() {
-            return (chosen != self.current).then(|| self.switch(chosen, "chosen"));
+        self.follow_choice(|ladder| ladder.adapt(now))
+    }
+
+    /// A manual choice also suppresses Auto when already on that variant.
+    fn follow_choice(&mut self, auto: impl FnOnce(&mut Self) -> Option<Url>) -> Option<Url> {
+        match self.chosen() {
+            Some(i) if i == self.current => None,
+            Some(i) => Some(self.switch(i, "chosen")),
+            None => auto(self),
         }
+    }
+
+    fn adapt(&mut self, now: Instant) -> Option<Url> {
         let estimate = self.estimate()?;
         if self.up_kept(now, UP_PROVEN) {
             self.up_hold = UP_HOLD;
         }
-        let held = self.went_down.is_some_and(|down| now.duration_since(down) < self.hold_from(self.current));
-        let fits = |share: f64| self.variants.iter().rposition(|v| v.bandwidth as f64 <= estimate * share);
-        let next = match fits(UP_SHARE) {
-            Some(up) if up > self.current && !held => up,
-            _ if self.variants[self.current].bandwidth as f64 > estimate * KEEP_SHARE => fits(KEEP_SHARE).unwrap_or(0),
-            _ => return None,
-        };
-        if next == self.current {
-            return None;
-        }
+        let next = self.target(now, estimate)?;
         let estimated = format!("estimated bandwidth {} kbit/s", (estimate / 1000.0).round());
         if next > self.current {
             self.went_up = Some(now);
@@ -147,6 +176,23 @@ impl Ladder {
         self.went_down = Some(now);
         let hold = self.hold_from(next);
         Some(self.switch(next, &format!("{estimated}; up again not before {} s", hold.as_secs())))
+    }
+
+    fn target(&self, now: Instant, estimate: f64) -> Option<usize> {
+        let held = self.went_down.is_some_and(|down| now.duration_since(down) < self.hold_from(self.current));
+        let fits = |share: f64| self.variants.iter().enumerate()
+            .rposition(|(i, v)| self.available(i, now) && v.bandwidth as f64 <= estimate * share);
+        let next = match fits(UP_SHARE) {
+            Some(up) if up > self.current && !held => up,
+            _ if self.variants[self.current].bandwidth as f64 > estimate * KEEP_SHARE => {
+                fits(KEEP_SHARE).or_else(|| (0..=self.current).find(|&i| self.available(i, now)))?
+            }
+            _ => return None,
+        };
+        if next == self.current {
+            return None;
+        }
+        Some(next)
     }
 
     /// Follows variant `next` from now on, logging `why`; its URL.

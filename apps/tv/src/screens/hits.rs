@@ -51,13 +51,16 @@ impl Hits {
         self.0.push((Area { x, y, w, h }, target));
     }
 
-    /// The row at `(x, y)`, the last drawn when rows overlap.
-    pub fn at(&self, x: f32, y: f32) -> Option<Target> {
+    /// The last row drawn at the pointer. The signals menu owns the
+    /// entire screen, including gaps and the time before its rows arrive.
+    /// Check the current menu state since it can change between frames.
+    fn at(&self, x: f32, y: f32, signals_open: bool) -> Option<Target> {
         self.0
             .iter()
             .rev()
             .find(|(a, _)| x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h)
             .map(|&(_, target)| target)
+            .filter(|target| matches!(target, Target::Signal(_)) == signals_open)
     }
 }
 
@@ -71,7 +74,11 @@ impl App {
     /// The pointer at `(x, y)`, in drawable pixels: the row under it takes
     /// the focus, as it would with the arrow keys.
     pub fn point(&mut self, x: f32, y: f32) {
-        let Some(target) = self.hits.at(x, y) else { return };
+        let Some(target) = self.hits.at(x, y, self.signals_open) else { return };
+        self.focus_target(target);
+    }
+
+    fn focus_target(&mut self, target: Target) {
         match target {
             Target::Home(i) => {
                 self.focus = i;
@@ -82,26 +89,10 @@ impl App {
             Target::Refresh => self.point_setup(Row::Refresh),
             Target::Language => self.point_setup(Row::Language),
             Target::Channel(i) => self.channels.point(i),
-            Target::Quality(i) => {
-                if let Some(menu) = &mut self.quality_menu {
-                    menu.set_focus(i);
-                }
-            }
-            Target::Signal(i) => {
-                if let Some(menu) = &mut self.signals {
-                    menu.set_focus(i);
-                }
-            }
-            Target::Key(i) => {
-                if let Some(search) = &mut self.search {
-                    search.point_key(i);
-                }
-            }
-            Target::Found(i) => {
-                if let Some(search) = &mut self.search {
-                    search.point_result(i);
-                }
-            }
+            Target::Quality(i) => if let Some(menu) = &mut self.quality_menu { menu.set_focus(i) },
+            Target::Signal(i) => if let Some(menu) = &mut self.signals { menu.set_focus(i) },
+            Target::Key(i) => if let Some(search) = &mut self.search { search.point_key(i) },
+            Target::Found(i) => if let Some(search) = &mut self.search { search.point_result(i) },
         }
     }
 
@@ -111,10 +102,10 @@ impl App {
         if self.over_video() {
             return self.handle(Action::Select);
         }
-        if self.hits.at(x, y).is_none() {
+        let Some(target) = self.hits.at(x, y, self.signals_open) else {
             return Outcome::Continue;
-        }
-        self.point(x, y);
+        };
+        self.focus_target(target);
         self.handle(Action::Select)
     }
 }
@@ -128,11 +119,30 @@ mod tests {
         let mut hits = Hits::default();
         hits.add(100.0, 200.0, 300.0, 60.0, Target::Channel(4));
         hits.add(100.0, 264.0, 300.0, 60.0, Target::Channel(5));
-        assert_eq!(hits.at(150.0, 230.0), Some(Target::Channel(4)));
-        assert_eq!(hits.at(399.0, 264.0), Some(Target::Channel(5)));
-        assert_eq!(hits.at(150.0, 262.0), None);
-        assert_eq!(hits.at(400.0, 230.0), None);
+        assert_eq!(hits.at(150.0, 230.0, false), Some(Target::Channel(4)));
+        assert_eq!(hits.at(399.0, 264.0, false), Some(Target::Channel(5)));
+        assert_eq!(hits.at(150.0, 262.0, false), None);
+        assert_eq!(hits.at(400.0, 230.0, false), None);
         hits.clear();
-        assert_eq!(hits.at(150.0, 230.0), None);
+        assert_eq!(hits.at(150.0, 230.0, false), None);
+    }
+
+    #[test]
+    fn only_signal_rows_can_be_pointed_at_or_clicked_while_the_menu_is_open() {
+        for behind in [Target::Home(2), Target::Channel(3), Target::Found(1), Target::Key(4), Target::Quality(0)] {
+            let mut hits = Hits::default();
+            hits.add(0.0, 0.0, 500.0, 300.0, behind);
+            assert_eq!(hits.at(20.0, 110.0, false), Some(behind));
+            assert_eq!(hits.at(20.0, 110.0, true), None, "still loading");
+
+            hits.add(10.0, 100.0, 300.0, 60.0, Target::Signal(0));
+            hits.add(10.0, 164.0, 300.0, 60.0, Target::Signal(1));
+            assert_eq!(hits.at(20.0, 110.0, true), Some(Target::Signal(0)));
+            assert_eq!(hits.at(20.0, 170.0, true), Some(Target::Signal(1)));
+            assert_eq!(hits.at(20.0, 162.0, true), None, "between rows");
+            assert_eq!(hits.at(20.0, 30.0, true), None, "title");
+            assert_eq!(hits.at(450.0, 110.0, true), None, "outside the menu");
+            assert_eq!(hits.at(20.0, 110.0, false), None, "closed before redraw");
+        }
     }
 }

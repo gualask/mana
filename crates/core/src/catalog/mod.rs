@@ -60,22 +60,27 @@ impl Play {
 /// list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Folder {
-    /// The source's name in the list: the name of the catalogue's copy.
+    /// The source's name in the list.
     pub name: String,
     pub source: Arc<Source>,
+    /// Identifies the source definition and device across list updates.
+    cache_key: String,
     /// The device identifier the source's flows read.
     pub device: String,
 }
 
-/// The folder of the copies, in the data directory: the list, what it
-/// includes, the catalogues of its folders.
+/// The list snapshot and its included M3U files.
 const COPIES: &str = "list";
 
 /// The name of a file kept for `url`, ending in `suffix`: a hash of the
 /// URL (FNV-1a), which may be too long for a name.
 fn url_file_name(url: &str, suffix: &str) -> String {
-    let hash = url.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    format!("{hash:016x}{suffix}")
+    format!("{:016x}{suffix}", cache_hash(url))
+}
+
+/// Stable FNV-1a hash for on-disk cache keys.
+fn cache_hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// Writes the copy `name` in `dir` whole (`files::write_whole`). Returns

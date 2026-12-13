@@ -267,3 +267,15 @@ fn a_lasting_change_is_still_followed() {
     assert_eq!(paths(&switches), ["/360.m3u8", "/720.m3u8", "/1080.m3u8"], "{switches:?}");
     assert!(switches[0].0 < 15.0, "{switches:?}");
 }
+
+#[test]
+fn a_failed_playlist_is_avoided_temporarily_even_with_plenty_of_bandwidth() {
+    let mut live = Live::new();
+    let now = live.start;
+    let ladder = &mut live.ladder;
+    ladder.measure(10_000_000, Duration::from_secs(1));
+    assert!(ladder.retry_playlist(1, now).is_none());
+    assert_eq!(ladder.retry_playlist(2, now).unwrap().path(), "/720.m3u8");
+    assert!(ladder.choose(now + Duration::from_secs(2)).is_none());
+    assert_eq!(ladder.choose(now + Duration::from_secs(31)).unwrap().path(), "/1080.m3u8");
+}

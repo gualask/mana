@@ -137,7 +137,7 @@ impl App {
             updater,
             setup: Setup::new(),
             search: Search::new(Index::new(Vec::new())),
-            folders: Folders::new(data),
+            folders: Folders::default(),
             logos: Logos::new(data),
             signals: None,
             signals_open: false,
@@ -163,7 +163,10 @@ impl App {
     /// Takes what the threads brought and keeps the focused row in view;
     /// whether the window must be drawn again.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
+        // Polling can start a queued catalogue before any results arrive.
+        let loading = self.folders.search_source().is_some();
         let mut changed = self.take_list() | self.take_folders() | self.refresh_signals() | self.logos.take();
+        changed |= loading != self.folders.search_source().is_some();
         changed |= self.volume_bar_gone();
         if let Some(stats) = self.session.stats() {
             self.info.follow(&stats);
@@ -221,6 +224,8 @@ impl App {
         let list = self.levels.list_mut();
         list.rows = rows(channels, levels::LIST, self.language);
         list.focus = list.focus.min(list.rows.len().saturating_sub(1));
+        self.folders.list_changed(channels);
+        self.refresh_search();
         self.version += 1;
     }
 
@@ -228,13 +233,13 @@ impl App {
         let mut changed = false;
         while let Some(update) = self.folders.poll() {
             changed = true;
-            // The answer of a folder no longer open is only saved.
-            if !self.levels.iter().any(|l| l.folder().is_some_and(|folder| folder.name == update.name)) {
-                continue;
+            if update.outcome.is_ok() {
+                self.refresh_search();
             }
-            // A failure is the status's (`Folders::status`).
+            // Only an open folder has its own level to update.
+            let Some(level) = self.levels.iter_mut().find(|l| l.folder() == Some(&update.folder)) else { continue };
             if let Ok(channels) = &update.outcome {
-                self.show_folder(&update.name, channels);
+                Self::show_folder(level, &update.folder.name, channels, self.language);
             }
             self.version += 1;
         }
@@ -243,9 +248,7 @@ impl App {
 
     /// The events of the open folder `name`: the focus stays on the same
     /// event.
-    fn show_folder(&mut self, name: &str, channels: &[Channel]) {
-        let language = self.language;
-        let Some(level) = self.levels.iter_mut().find(|l| l.folder().is_some_and(|folder| folder.name == name)) else { return };
+    fn show_folder(level: &mut Level, name: &str, channels: &[Channel], language: Language) {
         let focused = level.rows.get(level.focus).map(|r| r.title.clone());
         level.rows = rows(channels, name, language);
         level.focus = focused.and_then(|title| level.rows.iter().position(|r| r.title == title)).unwrap_or(0);

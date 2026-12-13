@@ -39,15 +39,11 @@ impl App {
     pub fn play_channel(&mut self, index: usize) -> bool {
         self.channels.set_focus(index);
         self.focus = index;
-        match self.play_focused_channel() {
-            Ok(()) => true,
-            Err(error) => {
-                if let Some(channel) = self.channels.focused().cloned().map(Box::new) {
-                    self.message = Some(Message::Unplayable { channel, error });
-                }
-                false
-            }
+        let Err(error) = self.play_focused_channel() else { return true };
+        if let Some(channel) = self.channels.focused().cloned().map(Box::new) {
+            self.message = Some(Message::Unplayable { channel, error });
         }
+        false
     }
 
     /// Plays the focused channel; the reason it cannot be played, if so.
@@ -97,6 +93,7 @@ impl App {
         self.setup = None;
         self.signals = None;
         self.signals_open = false;
+        self.folders.stop_loading();
         self.message = self.session.play(name, program, Settings::default()).err().map(Message::NotStarted);
     }
 }

@@ -139,8 +139,11 @@ impl Levels {
 pub(super) fn rows(channels: &[Channel], prefix: &str, language: Language) -> Vec<Row> {
     let now = clock::now();
     let row = |(i, channel): (usize, &Channel)| {
-        let folder = matches!(channel.play, Ok(Play::Folder(_)));
-        let detail = if folder { text!(language, "desktop-folder") } else { channel.group.clone().unwrap_or_default() };
+        let detail = match &channel.play {
+            Ok(Play::Folder(_)) => text!(language, "desktop-folder"),
+            Ok(Play::Source(item) | Play::Signals(item)) if prefix == SEARCH => item.source.name.clone(),
+            _ => channel.group.clone().unwrap_or_default(),
+        };
         Row {
             key: format!("{prefix}-{i}"),
             title: channel.title(language).to_string(),

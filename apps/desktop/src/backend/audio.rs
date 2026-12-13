@@ -140,12 +140,35 @@ impl Audio {
 /// nothing is queued. The system plays its first frame at `heard_at`.
 fn play(queue: &Mutex<Queue>, clock: &Clock, out: &mut [f32], (channels, rate): (usize, u32), heard_at: Instant, gain: f32) {
     out.fill(0.0);
+    let discard_before = clock.discard_before(heard_at);
     let mut guard = queue.lock().unwrap();
     let queue = &mut *guard;
     if queue.paused {
         return;
     }
     let frame_ns = 1_000_000_000 / i64::from(rate);
+    if let Some(cutoff) = discard_before {
+        discard_late(queue, cutoff, frame_ns);
+    }
+    let played = mix(queue, out, channels, frame_ns, gain);
+    // One lock at a time: the video thread reads the clock often.
+    drop(guard);
+    if let Some((first, end)) = played {
+        clock.heard(first, heard_at, end);
+    }
+}
+
+fn discard_late(queue: &mut Queue, cutoff: i64, frame_ns: i64) {
+    while let Some((pts, samples, played)) = queue.chunks.front() {
+        if pts.saturating_add((samples.len() / 2) as i64 * frame_ns) > cutoff {
+            break;
+        }
+        queue.frames = queue.frames.saturating_sub(samples.len() / 2 - played);
+        queue.chunks.pop_front();
+    }
+}
+
+fn mix(queue: &mut Queue, out: &mut [f32], channels: usize, frame_ns: i64, gain: f32) -> Option<(i64, i64)> {
     // The first sample's time, and the end of the last.
     let (mut first, mut end) = (None, 0);
     for frame in out.chunks_mut(channels) {
@@ -164,11 +187,7 @@ fn play(queue: &Mutex<Queue>, clock: &Clock, out: &mut [f32], (channels, rate): 
         }
         queue.frames = queue.frames.saturating_sub(1);
     }
-    // One lock at a time: the video thread reads the clock often.
-    drop(guard);
-    if let Some(first) = first {
-        clock.heard(first, heard_at, end);
-    }
+    first.map(|at| (at, end))
 }
 
 #[cfg(test)]
@@ -176,6 +195,23 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn old_audio_after_a_gap_cannot_rewind_video() {
+        let clock = Clock::new(true);
+        let now = Instant::now();
+        clock.heard(0, now, 1_000_000_000);
+        let at = now + Duration::from_secs(3);
+        let mut queue = Queue::default();
+        queue.chunks.push_back((1_000_000_000, vec![0.1, 0.1], 0));
+        queue.chunks.push_back((3_000_000_000, vec![0.2, 0.2], 0));
+        queue.frames = 2;
+        let queue = Mutex::new(queue);
+        let mut out = [0.0; 2];
+        play(&queue, &clock, &mut out, (2, 1000), at, 1.0);
+        assert_eq!(out, [0.2, 0.2]);
+        assert_eq!(queue.lock().unwrap().frames, 0);
+    }
 
     #[test]
     fn the_output_takes_stereo_into_its_first_channels_and_moves_the_clock_to_what_it_plays() {

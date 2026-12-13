@@ -130,12 +130,12 @@ fn nested(name: &str, text: &str) -> String {
 
 /// The channels of the folder in `entries`, once its source answered, as
 /// the app shows them on opening it.
-pub fn folder(lab: &Lab, entries: &[Entry]) -> Vec<Channel> {
+pub fn folder(entries: &[Entry]) -> Vec<Channel> {
     let folder = entries.iter().find_map(|e| if let Entry::Folder(f) = e { Some(f) } else { None }).expect("a folder");
-    let mut folders = Folders::new(&lab.dir);
+    let mut folders = Folders::default();
     assert_eq!(folders.open(folder), None, "no copy before the first reading");
     let update = within(Duration::from_secs(10), || folders.poll());
-    assert_eq!(update.name, folder.name);
+    assert_eq!(update.folder.name, folder.name);
     update.outcome.unwrap()
 }
 

@@ -177,7 +177,7 @@ crates/core/                # mana-core: no platform dependency; of the screens,
     live/                   # playable.rs (a stream to play), hls/ (playlist, openings, downloader, variant choice, progress, stream to the demuxer, segments, AES-128 decryption, packed audio, continuous TS stream, MPEG-TS packets)
     playback/               # ports, demux, reader (demux thread), feeder/ (one opening, feeding, presentation), timeline, silence, ffmpeg/ (wrapper, and the C shim: shim.c with probe.c and mp4.c, transcoder.c for MPEG audio to AAC), fake.rs for the tests
     source/                 # source files: contract (mod.rs), reading (reading.rs), templates (template.rs), errors (error.rs), vocabulary (operation.rs, read from the file in operation/read.rs), checks (validate.rs, recipe calls in validate/calls.rs), engine (run/: flows and limits, failures, values and templates, operations, with list.map, the formats they read and AES in ops/)
-    catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), the list's state and a download's outcome as the screens say them (update/state.rs), folders of the sources' catalogues and what the screens say of them (folder.rs, their copies on disk in folder/copies.rs), search by name in the list and the folders' saved copies (search.rs), logo thumbnails (logos.rs, kept on disk by logos/cache.rs), device identifier
+    catalog/                # channels, M3U lists, TOML list (list.rs, its errors in list/error.rs), update and chosen URL (update.rs), copies on disk (update/copies.rs), the list's state and a download's outcome as the screens say them (update/state.rs), on-demand catalogue queue and in-memory event cache (folder.rs), search across the active list and current events (search.rs), logo thumbnails (logos.rs, kept on disk by logos/cache.rs), device identifier
     language/               # Fluent catalogs (en.ftl, it.ftl) and text! (mod.rs), the viewer's choice and the language in use (choice.rs); tests.rs checks the catalogs against every text! in the workspace
     look.rs                 # the background of the screens without a video (look/background.jpg) and the loader (look/loader.rs), shared by both apps
     net.rs, log.rs, adts.rs, clock.rs (local time of events, with clock.c, and RFC 3339 dates), files.rs (files of the data folder written whole)
@@ -224,8 +224,10 @@ The desktop app will be distributed for macOS, Windows and possibly Linux:
   and the audio goes to the system's output through `cpal`, at the app's own
   volume (the level cubed, as mpv's goes). The clock is the sample the
   output plays at the instant `cpal` gives, after its buffer and the
-  device's latency (12.9 ms on a MacBook Air's speakers), and runs on
-  until the last sample handed out, as ffplay's runs. The output callback holds one lock at a time; at
+  device's latency (12.9 ms on a MacBook Air's speakers), and pauses at
+  the last queued sample for up to [AUDIO_GRACE](../apps/desktop/src/backend/clock.rs).
+  After a longer gap it follows wall time until audio anchors it again.
+  The output callback holds one lock at a time. At
   1080p50 it takes at most 16 µs of its 10.7 ms buffer, 4 µs with every
   core busy (29 November 2026), so the queue stays behind a mutex. While a video plays the display stays awake, through the
   IOKit assertion mpv and VLC take on macOS. The app is a workspace member left out of the

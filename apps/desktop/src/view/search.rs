@@ -24,6 +24,6 @@ pub(super) fn search(app: &App) -> El {
         .gap(16.0)
         .child(text(text!(app.language, "search-title")).font(TITLE).color(t.text))
         .child(col().w(HOME_ROWS_WIDTH).child(framed(input, app.search.query.focused)))
-        .child(text(app.search_header()).font(DETAIL).color(t.text_secondary));
+        .child(text(app.search_header()).font(DETAIL).color(t.text_secondary).truncate());
     with_rows(app, page, text!(app.language, "desktop-search-hint"))
 }

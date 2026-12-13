@@ -163,7 +163,10 @@ search = Search
 search-title = Search
 search-space = space
 search-delete = delete
-search-hint = Type to search the list's channels and the events of the folders already opened
+search-hint = Type to search channels and events
+search-loading = Looking for events…
+search-source = Searching { $source }…
+search-unavailable = Some sources are unavailable
 search-found = { $count ->
     [one] 1 found
    *[other] { $count } found

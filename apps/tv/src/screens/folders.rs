@@ -44,8 +44,7 @@ impl App {
         self.folder.as_mut().map(|open| &mut open.list)
     }
 
-    /// Asks the open folder's source again, if its events are old: called
-    /// as the list over the video or the home screen opens.
+    /// Refresh the visible folder when returning home.
     pub(super) fn refresh_folder(&mut self) {
         if let Some(open) = &self.folder {
             self.folders.refresh(&open.folder);
@@ -56,19 +55,22 @@ impl App {
     /// those shown, the focus kept on the same event; a failure is the
     /// status's (`folder_status`).
     pub(super) fn take_catalogues(&mut self) {
-        while let Some(Update { name, outcome }) = self.folders.poll() {
+        while let Some(Update { folder, outcome }) = self.folders.poll() {
+            if outcome.is_ok() {
+                self.refresh_search();
+            }
             let Some(open) = &self.folder else { continue };
-            if let (true, Ok(channels)) = (open.folder.name == name, outcome) {
+            if let (true, Ok(channels)) = (open.folder == folder, outcome) {
                 self.focus = self.channels.replace(channels, self.focus).unwrap_or(0);
             }
         }
     }
 
     /// The list's channels, also while a folder shows its events.
-    pub(super) fn list_channels(&self) -> &[Channel] {
-        match &self.folder {
+    pub(super) fn list_channels<'a>(folder: Option<&'a OpenFolder>, channels: &'a ChannelList) -> &'a [Channel] {
+        match folder {
             Some(open) => &open.list,
-            None => self.channels.channels(),
+            None => channels.channels(),
         }
     }
 
@@ -80,7 +82,7 @@ impl App {
     /// What the screens say about the open folder (`Folders::status`).
     pub(super) fn folder_status(&self, language: Language) -> Option<String> {
         let open = self.folder.as_ref()?;
-        self.folders.status(&open.folder.name, self.channels.len() == 0, language)
+        self.folders.status(&open.folder, self.channels.len() == 0, language)
     }
 }
 

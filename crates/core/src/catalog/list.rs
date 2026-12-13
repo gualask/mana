@@ -61,7 +61,12 @@ pub enum Entry {
 }
 
 /// The sources of the list by name, checked, or why they cannot be used.
-type Sources = BTreeMap<String, Result<Arc<Source>, source::Error>>;
+struct Definition {
+    source: Arc<Source>,
+    fingerprint: u64,
+}
+
+type Sources = BTreeMap<String, Result<Definition, source::Error>>;
 
 /// The list in `text`; `device` gives the device identifier, asked for
 /// only when a channel has a source. An error when `text` is not TOML, or
@@ -124,18 +129,24 @@ fn included(table: &DeTable, sources: &Sources, device: &impl Fn() -> Option<Str
     let (m3u, source) = (string(table, key::M3U).map_err(|e| e.to_string())?, string(table, key::SOURCE).map_err(|e| e.to_string())?);
     match (m3u, source) {
         (Some(m3u), None) => Url::parse(&m3u).map(Entry::Include).map_err(|e| format!("{m3u}: {e}")),
-        (None, Some(name)) => match sources.get(&name) {
-            Some(Ok(source)) if source.catalogue.is_some() => {
-                Ok(Entry::Folder(Folder { name, source: source.clone(), device: device().unwrap_or_default() }))
-            }
-            Some(Ok(_)) => Err(format!("source {name} has no catalogue")),
-            Some(Err(error)) => {
-                let play = Err(ChannelError::BrokenSource { name: name.clone(), error: error.clone() });
-                Ok(Entry::Channel(Channel { name: Some(name), logo: None, group: None, starts_at: None, play }))
-            }
-            None => Err(format!("source {name} does not exist")),
-        },
+        (None, Some(name)) => included_source(name, sources, device),
         _ => Err(format!("one of `{}` and `{}` is needed", key::M3U, key::SOURCE)),
+    }
+}
+
+fn included_source(name: String, sources: &Sources, device: &impl Fn() -> Option<String>) -> Result<Entry, String> {
+    match sources.get(&name) {
+        Some(Ok(def)) if def.source.catalogue.is_some() => {
+            let device = device().unwrap_or_default();
+            let cache_key = super::url_file_name(&format!("{name}\0{}\0{device}", def.fingerprint), "");
+            Ok(Entry::Folder(Folder { name, source: def.source.clone(), device, cache_key }))
+        }
+        Some(Ok(_)) => Err(format!("source {name} has no catalogue")),
+        Some(Err(error)) => {
+            let play = Err(ChannelError::BrokenSource { name: name.clone(), error: error.clone() });
+            Ok(Entry::Channel(Channel { name: Some(name), logo: None, group: None, starts_at: None, play }))
+        }
+        None => Err(format!("source {name} does not exist")),
     }
 }
 
@@ -149,7 +160,13 @@ fn sources(text: &str, skipped: &mut Vec<String>) -> Sources {
         skipped.push(format!("`{}` is not a table", key::SOURCES));
         return Sources::new();
     };
-    sources.iter().map(|(name, value)| (name.clone(), Source::from_list(name, value).map(Arc::new))).collect()
+    sources.iter().map(|(name, value)| {
+        let definition = Source::from_list(name, value).map(|source| Definition {
+            source: Arc::new(source),
+            fingerprint: super::cache_hash(&value.to_string()),
+        });
+        (name.clone(), definition)
+    }).collect()
 }
 
 /// The channel of `table`, unavailable with the reason when it is broken.
@@ -179,21 +196,23 @@ fn play(table: &DeTable, name: &str, sources: &Sources, device: &impl Fn() -> Op
             let url = Url::parse(&url).map_err(|e| ChannelError::BadUrl(e.to_string()))?;
             Ok(Play::Stream(Playable::direct(url, headers)))
         }
-        (None, Some(source)) => {
-            if table.contains_key(key::HEADER) {
-                return Err(ChannelError::HeaderWithSource);
-            }
-            let found = sources.get(&source).ok_or_else(|| ChannelError::UnknownSource(source.clone()))?;
-            let found = found.as_ref().map_err(|error| ChannelError::BrokenSource { name: source, error: error.clone() })?;
-            let mut fields: BTreeMap<String, String> =
-                table.keys().filter_map(|key| Some((key.get_ref().to_string(), field(table, key.get_ref())?))).collect();
-            fields.insert(TITLE.into(), name.into());
-            let item = Item { fields };
-            Ok(Play::item(Selection { source: found.clone(), item, device: device().unwrap_or_default(), candidate: None }))
-        }
+        (None, Some(source)) => source_play(table, name, source, sources, device),
         (Some(_), Some(_)) => Err(ChannelError::BothUrlAndSource),
         (None, None) => Err(ChannelError::NeitherUrlNorSource),
     }
+}
+
+fn source_play(table: &DeTable, name: &str, source: String, sources: &Sources, device: &impl Fn() -> Option<String>) -> Result<Play, ChannelError> {
+    if table.contains_key(key::HEADER) {
+        return Err(ChannelError::HeaderWithSource);
+    }
+    let found = sources.get(&source).ok_or_else(|| ChannelError::UnknownSource(source.clone()))?;
+    let found = found.as_ref().map_err(|error| ChannelError::BrokenSource { name: source, error: error.clone() })?;
+    let mut fields: BTreeMap<String, String> =
+        table.keys().filter_map(|key| Some((key.get_ref().to_string(), field(table, key.get_ref())?))).collect();
+    fields.insert(TITLE.into(), name.into());
+    let item = Item { fields };
+    Ok(Play::item(Selection { source: found.source.clone(), item, device: device().unwrap_or_default(), candidate: None }))
 }
 
 /// The text of the field `key`, if there is one; an error when it is not

@@ -357,13 +357,14 @@ fn a_source_s_catalogue_is_a_folder_the_list_does_not_read() {
     assert_eq!(names(&channels), ["Rai 1", "Events"]);
     let Ok(Play::Folder(folder)) = &channels[1].play else { panic!("{:?}", channels[1].play) };
     assert_eq!(folder.name, "events");
-    assert!(!dir.join("list").join("events.catalogue.json").exists(), "the catalogue was read");
-    // A folder no longer in the list loses its copy.
-    std::fs::write(dir.join("list").join("events.catalogue.json"), "[]").unwrap();
+    let copy = dir.join("list/events.catalogue.json");
+    assert!(!copy.exists(), "the catalogue was read");
+    // Older releases stored catalogues here.
+    std::fs::write(&copy, "[]").unwrap();
     answer(&answers, "/list.toml", 200, &one("Plain"));
     updater.refresh();
     updated(outcome(&mut updater));
-    assert!(!dir.join("list").join("events.catalogue.json").exists());
+    assert!(!copy.exists());
 }
 
 #[test]
@@ -386,4 +387,98 @@ fn the_state_says_the_channels_else_a_download_running_else_the_last_failure() {
     assert_eq!(Notice::of(&arrived.outcome), Notice::Saved(1));
     assert!(Notice::of(&arrived.outcome).taken() && Notice::Downloading.taken());
     assert_eq!(updater.state(0), ListState::Empty, "a list arrived clears the failure");
+}
+
+#[test]
+fn refresh_follows_the_last_successful_change_even_before_polling() {
+    let (address, answers) = serve();
+    let dir = data_dir("queued");
+    let a = Url::parse(&format!("{address}/a")).unwrap();
+    let b = Url::parse(&format!("{address}/b")).unwrap();
+    answer(&answers, "/a", 200, &one("A"));
+    answer(&answers, "/b", 200, &one("B"));
+    let (_, mut updater) = Updater::start(&dir, Some(a));
+    updater.change(b.clone());
+    let ticket = updater.refresh().unwrap();
+    updated(outcome(&mut updater));
+    updated(outcome(&mut updater));
+    let refresh = outcome(&mut updater);
+    assert_eq!((refresh.ticket, &refresh.url), (ticket, &b));
+    assert_eq!(names(&updated(refresh)), ["B"]);
+    updater.change(Url::parse(&format!("{address}/missing")).unwrap());
+    updater.refresh().unwrap();
+    failed(outcome(&mut updater));
+    assert_eq!(names(&updated(outcome(&mut updater))), ["B"]);
+    assert_eq!(names(&Updater::start(&dir, None).0.unwrap()), ["B"]);
+}
+
+#[test]
+fn snapshot_tracks_only_files_referenced_by_the_committed_list() {
+    let (address, answers) = serve();
+    let dir = data_dir("snapshot-files");
+    let list = dir.join("list");
+    let url = Url::parse(&format!("{address}/a")).unwrap();
+    let text = list_with(&address, &["A"]);
+    answer(&answers, "/a", 200, &text);
+    answer(&answers, "/it.m3u", 200, "#EXTINF:-1,Included\nhttps://a.invalid/i.m3u8\n");
+    let (_, mut updater) = Updater::start(&dir, Some(url.clone()));
+    assert!(kept(outcome(&mut updater)).1);
+    let data = std::fs::read(list.join("snapshot.json")).unwrap();
+    let snapshot: serde_json::Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(snapshot[0], serde_json::Value::Null);
+    assert_eq!(snapshot[1], url.as_str());
+    assert_eq!(snapshot[2], text);
+    let hash = snapshot[3][format!("{address}/it.m3u")].as_u64().unwrap();
+    let copy = list.join(format!("{hash:016x}.m3u"));
+    assert!(copy.is_file());
+    answer(&answers, "/a", 200, &one("B"));
+    updater.refresh().unwrap();
+    assert!(kept(outcome(&mut updater)).1);
+    assert!(!copy.exists());
+}
+
+#[test]
+fn failed_replacement_preserves_the_previous_choice_and_inclusions() {
+    let (address, answers) = serve();
+    let dir = data_dir("atomic");
+    let a = Url::parse(&format!("{address}/a")).unwrap();
+    answer(&answers, "/a", 200, &list_with(&address, &["A"]));
+    answer(&answers, "/it.m3u", 200, "#EXTINF:-1,Included\nhttps://a.invalid/i.m3u8\n");
+    answer(&answers, "/b", 200, &one("B"));
+    let (_, mut updater) = Updater::start(&dir, None);
+    updater.change(a.clone());
+    assert!(kept(outcome(&mut updater)).1);
+    std::fs::create_dir(dir.join("list/snapshot.json.new")).unwrap();
+    answer(&answers, "/b", 200, &list_with(&address, &["B"]));
+    answer(&answers, "/it.m3u", 200, "#EXTINF:-1,Changed\nhttps://a.invalid/new.m3u8\n");
+    updater.change(Url::parse(&format!("{address}/b")).unwrap());
+    assert!(!kept(outcome(&mut updater)).1);
+    let (saved, restarted) = Updater::start(&dir, None);
+    assert_eq!(restarted.url(), Some(&a));
+    assert_eq!(names(&saved.unwrap()), ["A", "Included"]);
+}
+
+#[test]
+fn legacy_files_work_offline_and_migrate_on_success() {
+    let (address, answers) = serve();
+    let dir = data_dir("migration");
+    let list = dir.join("list");
+    std::fs::create_dir_all(&list).unwrap();
+    let url = format!("{address}/a");
+    for file in ["chosen.url", "list.url"] {
+        std::fs::write(list.join(file), &url).unwrap();
+    }
+    std::fs::write(list.join("list.toml"), list_with(&address, &["Old"])).unwrap();
+    let m3u = crate::catalog::url_file_name(&format!("{address}/it.m3u"), ".m3u");
+    std::fs::write(list.join(m3u), "#EXTINF:-1,Included\nhttps://a.invalid/i.m3u8\n").unwrap();
+    let (saved, mut updater) = Updater::start(&dir, None);
+    assert_eq!(names(&saved.unwrap()), ["Old", "Included"]);
+    failed(outcome(&mut updater));
+    answer(&answers, "/a", 200, &list_with(&address, &["New"]));
+    updater.refresh().unwrap();
+    assert!(kept(outcome(&mut updater)).1);
+    assert!(!list.join("chosen.url").exists());
+    let (saved, restarted) = Updater::start(&dir, None);
+    assert_eq!(restarted.url().unwrap().as_str(), url);
+    assert_eq!(names(&saved.unwrap()), ["New", "Included"]);
 }

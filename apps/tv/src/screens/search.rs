@@ -1,7 +1,7 @@
 //! The search: an on-screen keyboard, used with the arrows or the pointer,
 //! and what it finds as the text grows, in what the core's index holds.
 
-use mana_core::catalog::search::{Index, has_words};
+use mana_core::catalog::search::{Index, has_words, result_focus};
 use mana_core::catalog::{Channel, Play};
 use mana_core::language::{Language, Localized};
 use mana_core::text;
@@ -46,6 +46,22 @@ impl Search {
     /// A search in `pool`.
     pub(super) fn new(pool: Index) -> Self {
         Self { query: String::new(), pool, found: Vec::new(), key: 0, on_results: false, result: 0, first: 0, notice: None }
+    }
+
+    /// Keep the query and the focused channel when the list changes.
+    fn replace_pool(&mut self, pool: Index) {
+        let found = pool.search(&self.query);
+        let focus = result_focus(&found, self.found.get(self.result));
+        self.pool = pool;
+        self.found = found;
+        self.notice = None;
+        self.first = 0;
+        self.result = 0;
+        if self.on_results && !self.found.is_empty() {
+            self.point_result(focus);
+        } else {
+            self.on_results = false;
+        }
     }
 
     /// The arrows move on the keyboard, and from its right edge to the
@@ -123,7 +139,7 @@ impl Search {
 
     /// Draws the search on the whole screen; `s` scales the 1080p layout.
     /// Records the keys and the results in `hits`.
-    pub(super) fn draw(&self, r: &mut Renderer, t: &mut Text, s: f32, hits: &mut Hits, language: Language) {
+    pub(super) fn draw(&self, r: &mut Renderer, t: &mut Text, s: f32, hits: &mut Hits, language: Language, status: Option<String>) {
         t.draw(r, 120.0 * s, 70.0 * s, 56.0 * s, TEXT, &text!(language, "search-title"));
         r.rect(120.0 * s, 160.0 * s, 776.0 * s, 72.0 * s, ROW);
         t.draw(r, 140.0 * s, 172.0 * s, 40.0 * s, TEXT, &format!("{}_", self.query));
@@ -136,13 +152,17 @@ impl Search {
             let px = if span > 1 { 30.0 } else { 40.0 };
             t.draw(r, x + 24.0 * s, y + (h - t.line_height(px * s)) / 2.0, px * s, TEXT, &key_label(key, language));
         }
-        self.draw_results(r, t, s, hits, language);
+        self.draw_results(r, t, s, hits, language, status);
         super::footer::draw(r, t, s, &text!(language, "search-footer"));
     }
 
-    fn draw_results(&self, r: &mut Renderer, t: &mut Text, s: f32, hits: &mut Hits, language: Language) {
+    fn draw_results(&self, r: &mut Renderer, t: &mut Text, s: f32, hits: &mut Hits, language: Language, status: Option<String>) {
         let (x, w, row) = (980.0 * s, 820.0 * s, 64.0 * s);
         t.draw(r, x, 176.0 * s, 28.0 * s, MUTED, &self.header(language));
+        if let Some(status) = status {
+            let status = t.fit(r, 25.0 * s, &status, w);
+            t.draw(r, x, 214.0 * s, 25.0 * s, MUTED, &status);
+        }
         let now = clock::now();
         for (i, channel) in self.found.iter().enumerate().skip(self.first).take(RESULT_ROWS) {
             let top = (260.0 + (i - self.first) as f32 * 64.0) * s;
@@ -190,22 +210,42 @@ fn draw_result(r: &mut Renderer, t: &mut Text, s: f32, channel: &Channel, (x, to
 }
 
 impl App {
-    /// Opens the search in the list and its folders' saved copies.
+    /// Opens search without asking any sources.
     pub(super) fn open_search(&mut self) {
-        self.search = Some(Search::new(Index::of_list(self.list_channels(), &self.folders)));
+        self.search = Some(Search::new(self.search_index()));
+    }
+
+    fn search_index(&self) -> Index {
+        let list = Self::list_channels(self.folder.as_ref(), &self.channels);
+        Index::of_list(list, &self.folders)
+    }
+
+    pub(super) fn refresh_search(&mut self) {
+        if let Some(mut search) = self.search.take() {
+            search.replace_pool(self.search_index());
+            self.search = Some(search);
+        }
     }
 
     /// Sends a key to the search: it closes, or plays a result, saying why
     /// one does not play.
     pub(super) fn handle_search(&mut self, action: Action) {
         let Some(search) = &mut self.search else { return };
+        let before = search.query.len();
         let channel = match search.handle(action) {
             Some(Done::Close) => {
+                self.folders.end_search();
                 self.search = None;
                 return;
             }
             Some(Done::Play(channel)) => channel,
-            None => return,
+            None => {
+                let list = Self::list_channels(self.folder.as_ref(), &self.channels);
+                if before != search.query.len() && self.folders.edit_query(&search.query, list.iter()) {
+                    self.refresh_search();
+                }
+                return;
+            }
         };
         let Err(reason) = self.play(*channel) else { return };
         let notice = reason.text(self.languages.current());
@@ -233,6 +273,21 @@ mod tests {
             search.point_key(key);
             search.handle(Action::Select);
         }
+    }
+
+    #[test]
+    fn changing_the_list_preserves_the_query_and_removes_old_results() {
+        let mut search = Search::new(Index::new(pool()));
+        typed(&mut search, "FIOR");
+        search.point_result(1);
+        let mut updated = pool();
+        updated.reverse();
+        search.replace_pool(Index::new(updated));
+        assert_eq!(search.result, 0);
+        assert!(search.on_results);
+        search.replace_pool(Index::new(Vec::new()));
+        assert_eq!(search.query, "FIOR");
+        assert!(!search.on_results && search.found.is_empty());
     }
 
     #[test]

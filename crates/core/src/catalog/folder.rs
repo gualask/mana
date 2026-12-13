@@ -1,149 +1,250 @@
-//! The folders of the list: a source's catalogue, read only when the viewer
-//! opens its folder, never at start. Its copy shows at once; the source is
-//! asked again on a thread of its own when the copy comes from an earlier
-//! start or is older than AGE, and the items that come replace it and are
-//! saved (copies.rs). A source that fails leaves the copy, if any, and says
-//! why until it answers again: what the screens say about a folder is
-//! decided here, the same on every app.
+//! On-demand catalogues shared by folders and search. Only one source
+//! runs at a time. Search schedules a single pass, never a periodic refresh.
 
-mod copies;
-
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use super::{COPIES, Channel, Folder, Play, by_start};
+use super::{Channel, Folder, Play, by_start};
 use crate::language::{Language, Localized};
 use crate::log::log;
 use crate::net::Client;
 use crate::source::run::{Cause, Engine, Failure, MAX_ANSWER_BYTES, Outcome, Request};
 use crate::source::{Item, Selection};
 use crate::text;
-pub(super) use copies::{COPY, copy_name};
 
-/// How old a catalogue may be when its folder opens: events start and end,
-/// and their signals come shortly before.
+/// Successful and failed lookups both have a cooldown.
 pub const AGE: Duration = Duration::from_secs(2 * 60);
+const SEARCH_DELAY: Duration = Duration::from_millis(500);
+const BETWEEN_SOURCES: Duration = Duration::from_secs(1);
 
-/// What asking a folder's source brought.
+type Catalogue = Result<Vec<Channel>, Failure>;
+
 #[derive(Debug)]
 pub struct Update {
-    /// The folder's name in the list.
-    pub name: String,
-    /// Its channels, to show instead of those shown, or why none came.
-    pub outcome: Result<Vec<Channel>, Failure>,
+    pub folder: Folder,
+    pub outcome: Catalogue,
 }
 
+struct Running {
+    folder: Folder,
+    reply: Receiver<Catalogue>,
+    cancel: Arc<AtomicBool>,
+    search: bool,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
 pub struct Folders {
-    /// Where the copies are, in the data directory.
-    dir: PathBuf,
-    /// AGE, but in the tests.
-    age: Duration,
-    /// When each folder's catalogue came, in this start.
-    read: HashMap<String, Instant>,
-    /// The folders whose source is being asked.
-    asking: HashSet<String>,
-    /// Why each folder's source did not answer the last time it was
-    /// asked, until it answers.
-    failures: HashMap<String, Failure>,
-    sender: Sender<Update>,
-    updates: Receiver<Update>,
+    cache: HashMap<String, (Instant, Catalogue)>,
+    running: Option<Running>,
+    /// An explicitly opened folder takes precedence over search.
+    requested: Option<Folder>,
+    pending: VecDeque<Folder>,
+    search: Option<HashSet<String>>,
+    earliest: Option<Instant>,
 }
 
 impl Folders {
-    /// The folders whose copies `data_dir` keeps.
-    pub fn new(data_dir: &Path) -> Self {
-        let (sender, updates) = channel();
-        Self {
-            dir: data_dir.join(COPIES),
-            age: AGE,
-            read: HashMap::new(),
-            asking: HashSet::new(),
-            failures: HashMap::new(),
-            sender,
-            updates,
-        }
-    }
-
-    /// The channels of the copy of `folder`'s catalogue, if any, to show at
-    /// once; the source is asked again if the copy is old.
+    /// Open a folder explicitly. Only this session's fresh events can appear.
     pub fn open(&mut self, folder: &Folder) -> Option<Vec<Channel>> {
         self.refresh(folder);
-        self.saved(folder)
+        self.events(folder)
     }
 
-    /// The channels of the copy of `folder`'s catalogue, if it was ever
-    /// read, without asking its source.
-    pub fn saved(&self, folder: &Folder) -> Option<Vec<Channel>> {
-        Some(channels_of(folder, copies::read(&self.dir, &folder.name)?))
+    pub(super) fn events(&self, folder: &Folder) -> Option<Vec<Channel>> {
+        let (at, result) = self.cache.get(&folder.cache_key)?;
+        if at.elapsed() >= AGE {
+            return None;
+        }
+        result.as_ref().ok().cloned()
     }
 
-    /// Asks `folder`'s source for its catalogue again when the one shown
-    /// came more than AGE ago, or from an earlier start, unless it is
-    /// being asked already; returns whether it asked.
+    fn prune(&mut self) {
+        self.cache.retain(|_, (at, _)| at.elapsed() < AGE);
+    }
+
+    fn running(&self, key: &str) -> bool {
+        self.running.as_ref().is_some_and(|r| r.folder.cache_key == key && !r.cancel.load(Ordering::Relaxed))
+    }
+
     pub fn refresh(&mut self, folder: &Folder) -> bool {
-        let fresh = self.read.get(&folder.name).is_some_and(|read| read.elapsed() < self.age);
-        if fresh || !self.asking.insert(folder.name.clone()) {
+        self.prune();
+        if self.cache.contains_key(&folder.cache_key) || self.running(&folder.cache_key)
+            || self.requested.as_ref().is_some_and(|f| f.cache_key == folder.cache_key)
+        {
             return false;
         }
-        ask(folder.clone(), self.dir.clone(), self.sender.clone());
+        self.requested = Some(folder.clone());
+        self.start_next();
         true
     }
 
-    /// Whether the source of the folder `name` is being asked.
-    pub fn asking(&self, name: &str) -> bool {
-        self.asking.contains(name)
+    /// Returns true when the caller needs a fresh index for a new search.
+    pub fn edit_query<'a>(&mut self, query: &str, list: impl Iterator<Item = &'a Channel>) -> bool {
+        if !super::search::has_words(query) {
+            self.end_search();
+            return false;
+        }
+        self.begin_search(list)
     }
 
-    /// What the next answer of a source brought, once it came.
-    pub fn poll(&mut self) -> Option<Update> {
-        let update = self.updates.try_recv().ok()?;
-        self.asking.remove(&update.name);
-        // A failure is tried again only AGE later, not at every opening.
-        self.read.insert(update.name.clone(), Instant::now());
-        match &update.outcome {
-            Ok(_) => self.failures.remove(&update.name),
-            Err(failure) => self.failures.insert(update.name.clone(), failure.clone()),
+    /// The first non-empty query schedules the folders of the active list.
+    /// Further edits filter locally, even after the last source answers.
+    fn begin_search<'a>(&mut self, list: impl Iterator<Item = &'a Channel>) -> bool {
+        if self.searching() {
+            return false;
+        }
+        self.prune();
+        let mut keys = HashSet::new();
+        for channel in list {
+            let Ok(Play::Folder(folder)) = &channel.play else { continue };
+            if keys.insert(folder.cache_key.clone()) && !self.cache.contains_key(&folder.cache_key)
+                && !self.running(&folder.cache_key)
+            {
+                self.pending.push_back(folder.clone());
+            }
+        }
+        self.search = Some(keys);
+        self.earliest = self.earliest.max(Some(Instant::now() + SEARCH_DELAY));
+        true
+    }
+
+    /// A startup refresh can finish while the viewer is already searching.
+    /// Keep a running request for a source still in the new list.
+    pub fn list_changed(&mut self, list: &[Channel]) {
+        if self.search.take().is_none() {
+            return;
+        }
+        self.pending.clear();
+        self.begin_search(list.iter());
+        if let Some(running) = &self.running && running.search
+            && !self.search.as_ref().is_some_and(|keys| keys.contains(&running.folder.cache_key))
+        {
+            running.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// No pending work from the home screen should follow a viewing.
+    pub fn stop_loading(&mut self) {
+        self.end_search();
+        self.requested = None;
+        if let Some(running) = &self.running {
+            running.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Drop queued work immediately. A request on the wire can finish,
+    /// but the source engine checks cancellation before each further step.
+    pub fn end_search(&mut self) {
+        self.search = None;
+        self.pending.clear();
+        if let Some(running) = &self.running && running.search {
+            running.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn searching(&self) -> bool {
+        self.search.is_some()
+    }
+
+    /// The display name of the source currently being searched. Queued
+    /// sources have not been contacted yet.
+    pub fn search_source(&self) -> Option<&str> {
+        let keys = self.search.as_ref()?;
+        let running = self.running.as_ref()?;
+        if running.cancel.load(Ordering::Relaxed) || !keys.contains(&running.folder.cache_key) {
+            return None;
+        }
+        Some(&running.folder.source.name)
+    }
+
+    pub fn search_status(&self, language: Language) -> Option<String> {
+        let keys = self.search.as_ref()?;
+        if let Some(source) = self.search_source() {
+            return Some(text!(language, "search-source", source = source));
+        }
+        if !self.pending.is_empty() {
+            return Some(text!(language, "search-loading"));
+        }
+        keys.iter().any(|key| self.cache.get(key).is_some_and(|(_, result)| result.is_err()))
+            .then(|| text!(language, "search-unavailable"))
+    }
+
+    fn start_next(&mut self) {
+        if self.running.is_some() {
+            return;
+        }
+        let (folder, search) = if let Some(folder) = self.requested.take() {
+            (folder, false)
+        } else {
+            if self.earliest.is_some_and(|at| Instant::now() < at) {
+                return;
+            }
+            let Some(folder) = self.pending.pop_front() else { return };
+            (folder, true)
         };
-        Some(update)
+        self.running = Some(ask(folder, search));
     }
 
-    /// What the screens say about the open folder `name`, which shows no
-    /// events if `empty`: its source being asked while there are none, why
-    /// it did not answer the last time, or that it has no events now.
-    pub fn status(&self, name: &str, empty: bool, language: Language) -> Option<String> {
-        match self.failures.get(name) {
-            _ if empty && self.asking(name) => Some(text!(language, "folder-loading")),
-            Some(failure) if empty => Some(text!(language, "folder-unavailable", reason = failure.text(language))),
-            Some(failure) => Some(text!(language, "folder-saved", reason = failure.text(language))),
-            None if empty => Some(text!(language, "folder-empty")),
-            None => None,
+    pub fn poll(&mut self) -> Option<Update> {
+        self.start_next();
+        let result = match self.running.as_ref()?.reply.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err(failure("catalogue worker stopped".into())),
+        };
+        let running = self.running.take()?;
+        let folder = &running.folder;
+        self.earliest = Some(Instant::now() + BETWEEN_SOURCES);
+        if matches!(&result, Err(error) if error.outcome == Outcome::Cancelled) {
+            return None;
+        }
+        self.pending.retain(|f| f.cache_key != folder.cache_key);
+        self.requested.take_if(|f| f.cache_key == folder.cache_key);
+        self.cache.insert(folder.cache_key.clone(), (Instant::now(), result.clone()));
+        if self.requested.as_ref().is_some_and(|next| next.name == folder.name && next.cache_key != folder.cache_key) {
+            return None;
+        }
+        Some(Update { folder: folder.clone(), outcome: result })
+    }
+
+    pub fn status(&self, folder: &Folder, empty: bool, language: Language) -> Option<String> {
+        if empty && (self.running(&folder.cache_key) || self.requested.as_ref().is_some_and(|f| f.cache_key == folder.cache_key)) {
+            return Some(text!(language, "folder-loading"));
+        }
+        match self.cache.get(&folder.cache_key) {
+            Some((_, Err(error))) if empty => Some(text!(language, "folder-unavailable", reason = error.text(language))),
+            Some((_, Err(error))) => Some(text!(language, "folder-saved", reason = error.text(language))),
+            _ if empty => Some(text!(language, "folder-empty")),
+            _ => None,
         }
     }
 }
 
-/// Asks `folder`'s source for its catalogue on a thread, which saves it in
-/// `dir` and sends the channels to `updates`.
-fn ask(folder: Folder, dir: PathBuf, updates: Sender<Update>) {
-    let failed = updates.clone();
-    let name = folder.name.clone();
-    let started = std::thread::Builder::new().name("catalogue".into()).spawn(move || {
-        let outcome = read(&folder, &dir);
-        let _ = updates.send(Update { name: folder.name, outcome });
-    });
-    if let Err(error) = started {
-        let _ = failed.send(Update { name, outcome: Err(failure(error.to_string())) });
+fn ask(folder: Folder, search: bool) -> Running {
+    let (send, reply) = channel();
+    let running = Running { folder: folder.clone(), reply, cancel: Arc::default(), search };
+    let cancel = running.cancel.clone();
+    if let Err(error) = std::thread::Builder::new().name("catalogue".into()).spawn(move || {
+        let _ = send.send(read(&folder, &cancel));
+    }) {
+        log!("catalogue thread not started: {error}");
     }
+    running
 }
 
-/// The channels of `folder`'s catalogue, saved in `dir`.
-fn read(folder: &Folder, dir: &Path) -> Result<Vec<Channel>, Failure> {
+fn read(folder: &Folder, cancel: &AtomicBool) -> Catalogue {
     let client = Client::new().map_err(failure)?;
     let fetch = |r: &Request| client.send(r.method, &r.url, &r.headers, r.body.as_deref(), MAX_ANSWER_BYTES);
-    let items = Engine::new(&folder.source, &folder.device, fetch, || false).catalogue();
-    let items = items.inspect_err(|failure| log!("catalogue of {} not read: {failure}", folder.name))?;
-    copies::write(dir, &folder.name, &items);
+    let items = Engine::new(&folder.source, &folder.device, fetch, || cancel.load(Ordering::Relaxed)).catalogue()?;
     Ok(channels_of(folder, items))
 }
 

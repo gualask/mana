@@ -131,7 +131,7 @@ impl App {
             home_first: 0,
             message: None,
             channels,
-            folders: Folders::new(Path::new(DATA_DIR)),
+            folders: Folders::default(),
             folder: None,
             updater,
             list_file,
@@ -250,24 +250,16 @@ impl App {
         let s = surface.1 as f32 / DESIGN_HEIGHT;
         let language = self.languages.current();
         self.hits.clear();
-        if !self.session.is_playing() && self.setup.is_some() {
+        if self.session.is_playing() {
+            self.draw_playback(r, t, s, surface, language);
+        } else if self.setup.is_some() {
             self.draw_setup(r, t, s, surface, language);
-        } else if !self.session.is_playing()
-            && let Some(search) = &self.search
-        {
+        } else if let Some(search) = &self.search {
             r.begin(surface.0, surface.1, BACKGROUND);
             r.background();
-            search.draw(r, t, s, &mut self.hits, language);
-        } else if !self.session.is_playing() {
-            self.draw_home(r, t, s, surface, language);
-        } else if self.channels_open {
-            r.begin(surface.0, surface.1, Color::TRANSPARENT);
-            self.logos.upload(r);
-            self.channels.set_status(self.folder_status(language));
-            self.channels.draw(r, t, &mut self.logos, s, &mut self.hits, language);
+            search.draw(r, t, s, &mut self.hits, language, self.folders.search_status(language));
         } else {
-            r.begin(surface.0, surface.1, Color::TRANSPARENT);
-            self.draw_over_video(r, t, s, surface, language);
+            self.draw_home(r, t, s, surface, language);
         }
         if self.signals_open
             && let Some(menu) = &self.signals
@@ -275,5 +267,16 @@ impl App {
             signals_menu::draw(menu, r, t, s, &mut self.hits, language);
         }
         r.finish();
+    }
+
+    fn draw_playback(&mut self, r: &mut Renderer, t: &mut Text, s: f32, surface: (i32, i32), language: mana_core::language::Language) {
+        r.begin(surface.0, surface.1, Color::TRANSPARENT);
+        if self.channels_open {
+            self.logos.upload(r);
+            self.channels.set_status(self.folder_status(language));
+            self.channels.draw(r, t, &mut self.logos, s, &mut self.hits, language);
+        } else {
+            self.draw_over_video(r, t, s, surface, language);
+        }
     }
 }

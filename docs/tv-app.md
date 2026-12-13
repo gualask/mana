@@ -107,10 +107,12 @@ files; during playback OK opens the same channels over the video. OK on a
 folder (a row marked `›`) shows its events in place of the channels on
 both, until Back, which over the video then hides the channels
 ([channel list](channel-list.md#format)). Local clips loop. «Search», right of the rows,
-opens an on-screen keyboard: as the text grows it finds, without asking
-the network, the list's channels and the events of the folders' saved
-copies whose name or group holds every word typed, regardless of case and
-accents, each one's text folded once as the search opens; right goes from the keyboard to the results, OK plays one, Back
+opens an on-screen keyboard. Search matches every word in the title or
+group, ignoring case and accents. Channels appear first. Events from
+[all folders](channel-list.md#format) arrive progressively after typing
+begins. The results follow list and catalogue updates, keeping the query
+and selected channel if it is still present. Right goes from
+the keyboard to the results, OK plays one, Back
 closes the search, which is still there after what it played
 ([search.rs](../apps/tv/src/screens/search.rs),
 [catalog/search.rs](../crates/core/src/catalog/search.rs)). A channel
@@ -259,8 +261,9 @@ switches to a lighter one if the bandwidth measured on the segments is not
 enough, then goes back up when it returns
 ([variant selection](hls-cases.md#variant-selection)).
 
-On a live stream the client retries the playlist as long as playback stays
-active. The live stream is reopened from the live edge with a new pipeline,
+During live playback the client retries transient playlist failures.
+In Auto it can [switch variants on retry](hls-cases.md#errors-and-fallback).
+The live stream is reopened from the live edge with a new pipeline,
 like a TV that retunes: when data returns after more than 10 s of gap, for
 example after a network interruption (resuming from where it left off would
 keep viewing behind the edge by as long as the gap lasted), when the

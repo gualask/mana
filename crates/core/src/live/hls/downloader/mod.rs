@@ -74,41 +74,47 @@ impl Downloader {
     ) -> Result<(), Failure> {
         let mut progress = Progress::new();
         let mut playlist_url = playlist_url.clone();
+        let mut previous: Option<Fetched> = None;
         loop {
-            let Some(fetched) = self.next_playlist(&playlist_url, &mut first, stop)? else { return Ok(()) };
+            let Some((fetched, switched)) = self.next_playlist(&playlist_url, first.take(), stop)? else { return Ok(()) };
+            if let Some(last) = previous.take() && switched.is_some() {
+                progress.switch(&last.playlist, last.at);
+            }
+            if let Some(next) = switched {
+                playlist_url = next;
+            }
             let Fetched { playlist, at: fetched_at } = &fetched;
             let Some(sent) = self.send_new(playlist, *fetched_at, &mut progress, sender, stop)? else { return Ok(()) };
-            if sent.added {
-                progress.progressed = Instant::now();
-            }
             if let Some(variant) = sent.switch {
                 playlist_url = variant;
                 continue;
             }
-            if playlist.ended {
+            if !should_reload(playlist, *fetched_at, sent.added, &progress, stop) {
                 return Ok(());
             }
-            if !sent.added
-                && stop.retunes
-                && let Some(reason) = stuck(playlist, progress.progressed.elapsed(), progress.next)
-            {
-                stop.interrupt(Interruption::Stuck(reason));
-                return Ok(());
-            }
-            if !wait_unless_stopped(stop, *fetched_at, reload_wait(playlist, sent.added)) {
-                return Ok(());
-            }
+            previous = Some(fetched);
         }
     }
 
-    /// The playlist at `url` to follow: its `first` download while there is
-    /// one, else a new one; None once stopped.
-    fn next_playlist(&mut self, url: &Url, first: &mut Option<Fetched>, stop: &Stop) -> Result<Option<Fetched>, Failure> {
-        if let Some(fetched) = first.take() {
-            return Ok(Some(fetched));
+    /// Return the playlist and its new URL if retries switched variants.
+    fn next_playlist(&mut self, url: &Url, first: Option<Fetched>, stop: &Stop) -> Result<Option<(Fetched, Option<Url>)>, Failure> {
+        if let Some(fetched) = first {
+            return Ok(Some((fetched, None)));
         }
-        let at = Instant::now();
-        Ok(self.retry(stop, None, |d| d.media_playlist(url))?.map(|playlist| Fetched { playlist, at }))
+        let mut failures = 0;
+        let mut switched = None;
+        let fetched = self.retry(stop, None, |d| {
+            let at = Instant::now();
+            if failures > 0 && let Some(ladder) = &d.ladder
+                && let Some(next) = ladder.lock().unwrap().retry_playlist(failures, at)
+            {
+                switched = (next != *url).then_some(next);
+                failures = 0;
+            }
+            failures += 1;
+            d.media_playlist(switched.as_ref().unwrap_or(url)).map(|playlist| Fetched { playlist, at })
+        })?;
+        Ok(fetched.map(|playlist| (playlist, switched)))
     }
 
     /// Sends the segments of `playlist`, fetched at `fetched_at`, not sent
@@ -135,6 +141,9 @@ impl Downloader {
                 Sent::Skipped => {}
                 Sent::Gone => return Ok(None),
             }
+        }
+        if batch.added {
+            progress.progressed = Instant::now();
         }
         Ok(Some(batch))
     }
@@ -250,6 +259,17 @@ enum Sent {
     Skipped,
     /// The demuxer is gone or the opening stopped.
     Gone,
+}
+
+fn should_reload(playlist: &MediaPlaylist, at: Instant, added: bool, progress: &Progress, stop: &Stop) -> bool {
+    if playlist.ended {
+        return false;
+    }
+    if !added && stop.retunes && let Some(reason) = stuck(playlist, progress.progressed.elapsed(), progress.next) {
+        stop.interrupt(Interruption::Stuck(reason));
+        return false;
+    }
+    wait_unless_stopped(stop, at, reload_wait(playlist, added))
 }
 
 /// Waits until `wait` has passed since `since`; false when stopped first.

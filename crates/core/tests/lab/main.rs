@@ -23,7 +23,7 @@ const CLIP_LIMIT: Duration = Duration::from_secs(30);
 fn an_event_s_signals_play_as_the_viewer_chooses_them() {
     let lab = Lab::start(&[]);
     let entries = lab.list(&format!("{}\n[[include]]\nsource = \"lab-events\"\n", lab.example("lab-events")));
-    let events = folder(&lab, &entries);
+    let events = folder(&entries);
     let names: Vec<_> = events.iter().map(|e| e.name.as_deref()).collect();
     assert_eq!(names, [Some("Synthetic bars and tone"), Some("Empty event")]);
 

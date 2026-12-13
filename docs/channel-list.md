@@ -17,9 +17,10 @@ arrow), shows a QR code and the address `http://<TV address>:8080/<code>`,
 with the next port if that one is taken and a new code at every opening; the
 page, served as long as the screen stays open in the app's language, shows
 the URL in use and, with "Change address", a field for the new one. The TV
-downloads the list immediately and keeps it, saving the URL in
-`/media/developer/mana/list/chosen.url`, only if it is valid TOML;
-otherwise the phone receives the reason and the previous list stays
+downloads the list immediately. For valid TOML it saves the list, its URL
+and references to the included M3U files together in
+`/media/developer/mana/list/snapshot.json`. If parsing fails, the phone
+receives the reason and the previous list stays
 ([phone/](../apps/tv/src/phone/mod.rs),
 [update.rs](../crates/core/src/catalog/update.rs)). A `list` in the
 [settings](tv-app.md#files-and-settings-on-the-tv) takes precedence over the
@@ -72,16 +73,21 @@ An `[[include]]` with `source` puts there a folder, a row with the
 source's name. OK opens it: its rows become the items of the source's
 catalogue, each a channel of the source, events with a start time first,
 by time, which the screens show in the TV's local time, then the others in
-the catalogue's order; Back returns to the list. The
-catalogue is read only when its folder opens, never with the list: the
-copy saved shows at once, and the source is asked again when the copy
-comes from an earlier start or is more than 2 minutes old, also when the
-channel list over the video or the home screen opens with the folder in
-it. A source that does not answer leaves the copy, and says why, also
-when the folder opens again, until it answers
-([folder.rs](../crates/core/src/catalog/folder.rs)); a source that
-answers with no events says so. A list that no longer
-includes a source removes the copy of its catalogue.
+the catalogue's order. Back returns to the list.
+
+[Folders](../crates/core/src/catalog/folder.rs) keep catalogues in memory
+for two minutes. Opening a folder asks its source if needed. A failure
+has the same cooldown. The list and its M3U inclusions still work offline.
+
+Search shows matching channels immediately. Half a second after the first
+non-empty query it starts one pass through the missing catalogues of the
+current list. The status shows the name of the source being searched.
+Results stay visible during the one-second wait between sources. A source may need
+several requests to produce its catalogue. Further typing filters locally.
+Clearing or closing search drops the queue. Starting playback also cancels
+catalogue work, including any remaining steps after an in-flight request.
+Opening the channel panel over video does not refresh catalogues.
+There is no periodic polling of sources.
 
 The keys are in English: a list written with the Italian keys of the first
 versions (`canali` at the root) is refused, with an error that names

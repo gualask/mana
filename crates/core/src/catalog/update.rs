@@ -152,9 +152,9 @@ impl Updater {
     /// the one last chosen. `dir` keeps the copies, the URL chosen and the
     /// device identifier.
     pub fn start(dir: &Path, configured: Option<Url>) -> (Option<Vec<Channel>>, Self) {
-        let copies = Copies::new(dir);
+        let mut copies = Copies::new(dir);
         let url = configured.or_else(|| copies.chosen());
-        let saved = copies.saved(url.as_ref());
+        let saved = copies.take_initial(url.as_ref());
         let (failures, updates) = channel();
         let jobs = run_in_order(copies, failures.clone());
         let mut updater = Self { jobs, updates, failures, url: None, pending: 0, failure: None, next: 0 };
@@ -225,14 +225,26 @@ impl Updater {
 /// thread cannot start.
 fn run_in_order(copies: Copies, updates: Sender<Update>) -> Option<Sender<Job>> {
     let (jobs, queue) = channel::<Job>();
-    let spawned = std::thread::Builder::new().name("list".into()).spawn(move || {
-        for job in queue {
-            if updates.send(copies.run(&job)).is_err() {
-                return;
-            }
-        }
-    });
+    let spawned = std::thread::Builder::new().name("list".into()).spawn(move || process_jobs(copies, queue, updates));
     spawned.inspect_err(|e| log!("list: thread not started: {e}")).ok().map(|_| jobs)
+}
+
+fn process_jobs(mut copies: Copies, queue: Receiver<Job>, updates: Sender<Update>) {
+    // The UI may not have polled the preceding change yet. Resolve
+    // refreshes here, in execution order, after the download succeeds.
+    let mut active = None;
+    for mut job in queue {
+        if !job.chosen && let Some(url) = &active {
+            job.url = Url::clone(url);
+        }
+        let update = copies.run(&job);
+        if matches!(update.outcome, Outcome::Channels { .. }) {
+            active = Some(job.url);
+        }
+        if updates.send(update).is_err() {
+            return;
+        }
+    }
 }
 
 #[cfg(test)]

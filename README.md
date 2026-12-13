@@ -56,7 +56,9 @@ built, as described in [TV app](docs/tv-app.md#building).
 3. Choose a channel and press OK. A row marked `›` is a folder with the
    events of a source: OK opens it, Back returns to the list. "Search"
    ("Cerca"), next to "Settings", finds channels and events by name with
-   an on-screen keyboard, among the folders already opened.
+   an on-screen keyboard. Channels appear immediately. Events arrive one
+   source at a time, including folders you have never opened. Starting
+   playback stops the search for more events.
 
 While watching:
 

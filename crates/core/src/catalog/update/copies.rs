@@ -1,9 +1,8 @@
 //! The copies of the list in the data directory: the list and the URL it
 //! came from, each M3U list it includes, and the URL chosen; and the
-//! download that writes them. The copies of the folders' catalogues are
-//! there too ([folder](crate::catalog::folder)): a download removes those
-//! of the folders no longer in the list.
+//! download that writes them.
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,11 +11,19 @@ use url::Url;
 use super::{Failure, Job, Outcome, Update, list_url};
 use crate::catalog::device::Device;
 use crate::catalog::list::{self, Entry, List};
-use crate::catalog::{COPIES, Channel, ChannelError, Folder, Play, folder, m3u, save, url_file_name};
+use crate::catalog::{COPIES, Channel, ChannelError, Folder, Play, cache_hash, m3u, save, url_file_name};
 use crate::language::Language;
 use crate::log::log;
 use crate::net::{self, Client, loggable};
-/// The list's copy, and the URL it came from.
+
+type Inclusions = BTreeMap<String, u64>;
+
+/// Chosen URL, downloaded URL, TOML and the content hash of each M3U by
+/// URL. The snapshot is replaced only after all referenced files exist.
+type Snapshot = (Option<String>, String, String, Inclusions);
+const SNAPSHOT: &str = "snapshot.json";
+
+/// Files from versions before the snapshot, read until the first commit.
 const LIST_COPY: &str = "list.toml";
 const LIST_URL: &str = "list.url";
 /// The URL chosen, kept across power-offs.
@@ -30,43 +37,43 @@ const LOGGED_UNAVAILABLE: usize = 10;
 pub(super) struct Copies {
     dir: PathBuf,
     device: Arc<Device>,
+    chosen: Option<Url>,
+    initial: Option<(String, String)>,
+    inclusions: Option<Inclusions>,
 }
 
 impl Copies {
     /// The copies kept in `dir`, the data directory, which also keeps the
     /// device identifier.
     pub(super) fn new(dir: &Path) -> Self {
-        Self { dir: dir.join(COPIES), device: Arc::new(Device::new(dir.to_path_buf())) }
+        let device = Arc::new(Device::new(dir.to_path_buf()));
+        let dir = dir.join(COPIES);
+        let read = |file: &str| std::fs::read_to_string(dir.join(file)).ok();
+        let (choice, initial, inclusions) = match read(SNAPSHOT) {
+            Some(data) => restore(&data).map(|(choice, from, text, files)| {
+                (choice, Some((from, text)), Some(files))
+            }).unwrap_or_default(),
+            None => (read(CHOSEN_URL), read(LIST_URL).zip(read(LIST_COPY)), None),
+        };
+        let chosen = choice.and_then(|text| list_url(&text).inspect_err(|e| log!("list chosen not valid: {e}")).ok());
+        Self { dir, device, chosen, initial, inclusions }
     }
 
-    /// The download `job` asks for; the URL chosen is saved, after the
-    /// copies, only when the list is TOML.
-    pub(super) fn run(&self, job: &Job) -> Update {
-        let outcome = match self.download(&job.url) {
-            Outcome::Channels { channels, kept } if job.chosen => {
-                let kept = save(&self.dir, CHOSEN_URL, job.url.as_str()) && kept;
-                log!("list chosen: {}", loggable(&job.url));
-                Outcome::Channels { channels, kept }
-            }
-            outcome => outcome,
-        };
+    pub(super) fn run(&mut self, job: &Job) -> Update {
+        let outcome = self.download(&job.url, job.chosen);
         Update { ticket: job.ticket, url: job.url.clone(), outcome }
     }
 
-    /// The URL chosen last, if any.
     pub(super) fn chosen(&self) -> Option<Url> {
-        let text = std::fs::read_to_string(self.dir.join(CHOSEN_URL)).ok()?;
-        list_url(&text).inspect_err(|e| log!("list chosen not valid: {e}")).ok()
+        self.chosen.clone()
     }
 
-    /// The channels of the list saved, when it came from `url` or no URL is
-    /// asked for, with its inclusions from their copies.
-    pub(super) fn saved(&self, url: Option<&Url>) -> Option<Vec<Channel>> {
-        let from = std::fs::read_to_string(self.dir.join(LIST_URL)).ok()?;
+    /// Consume the startup copy once, discarding it when the configured URL differs.
+    pub(super) fn take_initial(&mut self, url: Option<&Url>) -> Option<Vec<Channel>> {
+        let (from, text) = self.initial.take()?;
         if url.is_some_and(|url| url.as_str() != from.trim()) {
             return None;
         }
-        let text = std::fs::read_to_string(self.dir.join(LIST_COPY)).ok()?;
         let list = self.parse(&text).inspect_err(|e| log!("saved list not valid: {e}")).ok()?;
         let channels = self.assemble(list, |url| self.copy_of(url));
         log!("saved list: {} channels", channels.len());
@@ -74,7 +81,7 @@ impl Copies {
     }
 
     /// The list at `url`, with its inclusions, saved when it is TOML.
-    fn download(&self, url: &Url) -> Outcome {
+    fn download(&mut self, url: &Url, chosen: bool) -> Outcome {
         let (client, text, list) = match self.fetch_list(url) {
             Ok(fetched) => fetched,
             Err(reason) => {
@@ -82,12 +89,47 @@ impl Copies {
                 return Outcome::Failed(reason);
             }
         };
-        let kept = save(&self.dir, LIST_COPY, &text) && save(&self.dir, LIST_URL, url.as_str());
-        let included: Vec<String> = list.entries.iter().filter_map(copy_of_entry).collect();
-        let channels = self.assemble(list, |included| self.download_included(&client, included));
-        self.forget_others(&included);
+        if chosen {
+            self.chosen = Some(url.clone());
+            log!("list chosen: {}", loggable(url));
+        }
+        let (channels, files) = self.download_channels(&client, list);
+        let kept = files.is_some_and(|files| self.commit(url, text, files));
         log!("list from {} updated: {} channels", loggable(url), channels.len());
         Outcome::Channels { channels, kept }
+    }
+
+    /// The channels are usable even if an inclusion could not be saved.
+    /// Only a complete set of files can back the next snapshot.
+    fn download_channels(&self, client: &Client, list: List) -> (Vec<Channel>, Option<Inclusions>) {
+        let mut files = Inclusions::new();
+        let mut complete = true;
+        let channels = self.assemble(list, |url| {
+            let text = self.download_included(client, url)?;
+            let hash = cache_hash(&text);
+            complete &= save(&self.dir, &inclusion_name(hash), &text);
+            files.insert(url.to_string(), hash);
+            Some(text)
+        });
+        (channels, complete.then_some(files))
+    }
+
+    /// Publish only once all content-addressed copies exist. The previous
+    /// snapshot and its files remain usable if publication fails.
+    fn commit(&mut self, url: &Url, text: String, files: Inclusions) -> bool {
+        let snapshot: Snapshot = (self.chosen.as_ref().map(Url::to_string), url.to_string(), text, files);
+        if !serde_json::to_string(&snapshot).is_ok_and(|data| save(&self.dir, SNAPSHOT, &data)) {
+            return false;
+        }
+        let (_, _, _, files) = snapshot;
+        if self.inclusions.is_none() {
+            for file in [CHOSEN_URL, LIST_URL, LIST_COPY] {
+                drop(std::fs::remove_file(self.dir.join(file)));
+            }
+        }
+        self.forget_others(&files);
+        self.inclusions = Some(files);
+        true
     }
 
     /// The client, the text at `url` and its list, when the text is TOML.
@@ -98,14 +140,11 @@ impl Copies {
         Ok((client, text, list))
     }
 
-    /// The M3U list at `url`, saved, when it has channels; else its saved
+    /// The M3U list at `url`, when it has channels; else its saved
     /// copy, if any.
     fn download_included(&self, client: &Client, url: &Url) -> Option<String> {
         match fetch(client, url) {
-            Ok(text) if !m3u::parse(&text).is_empty() => {
-                save(&self.dir, &copy_name(url), &text);
-                Some(text)
-            }
+            Ok(text) if !m3u::parse(&text).is_empty() => Some(text),
             outcome => {
                 let reason = outcome.err().map_or_else(|| "no channels".into(), |e| e.to_string());
                 log!("included list {} not downloaded: {reason}", loggable(url));
@@ -123,7 +162,7 @@ impl Copies {
     /// the text `included` gives for it, left out when it gives none, and
     /// each source's catalogue by its folder. Logs what was left out and
     /// the channels that cannot be played.
-    fn assemble(&self, list: List, included: impl Fn(&Url) -> Option<String>) -> Vec<Channel> {
+    fn assemble(&self, list: List, mut included: impl FnMut(&Url) -> Option<String>) -> Vec<Channel> {
         let mut skipped = list.skipped;
         let channels: Vec<Channel> = list
             .entries
@@ -143,19 +182,32 @@ impl Copies {
 
     /// The saved copy of the M3U list at `url`.
     fn copy_of(&self, url: &Url) -> Option<String> {
-        std::fs::read_to_string(self.dir.join(copy_name(url))).ok()
+        let name = match &self.inclusions {
+            Some(files) => inclusion_name(*files.get(url.as_str())?),
+            None => url_file_name(url.as_str(), M3U_COPY),
+        };
+        std::fs::read_to_string(self.dir.join(name)).ok()
     }
 
-    /// Removes the copies of M3U lists and catalogues no longer included.
-    fn forget_others(&self, included: &[String]) {
+    /// Remove unused M3U files and legacy catalogues after committing the list.
+    fn forget_others(&self, files: &Inclusions) {
+        let included: HashSet<_> = files.values().copied().map(inclusion_name).collect();
         let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
         for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            if (name.ends_with(M3U_COPY) || name.ends_with(folder::COPY)) && !included.contains(&name) {
+            if (name.ends_with(M3U_COPY) || name.ends_with(".catalogue.json")) && !included.contains(&name) {
                 drop(std::fs::remove_file(&path));
             }
         }
     }
+}
+
+fn inclusion_name(hash: u64) -> String {
+    format!("{hash:016x}{M3U_COPY}")
+}
+
+fn restore(data: &str) -> Option<Snapshot> {
+    serde_json::from_str(data).inspect_err(|e| log!("saved list snapshot not valid: {e}")).ok()
 }
 
 /// Logs what the list left out, and the channels that cannot be played.
@@ -171,24 +223,10 @@ fn log_left_out(skipped: &[String], channels: &[Channel]) {
     }
 }
 
-/// The name of the copy an inclusion keeps.
-fn copy_of_entry(entry: &Entry) -> Option<String> {
-    match entry {
-        Entry::Include(url) => Some(copy_name(url)),
-        Entry::Folder(folder) => Some(folder::copy_name(&folder.name)),
-        Entry::Channel(_) => None,
-    }
-}
-
 /// The row of `folder`: the source's name, opened to show its catalogue.
 fn folder_channel(folder: Folder) -> Channel {
     let name = Some(folder.source.name.clone());
     Channel { name, logo: None, group: None, starts_at: None, play: Ok(Play::Folder(folder)) }
-}
-
-/// The file name of the copy of the M3U list at `url`.
-fn copy_name(url: &Url) -> String {
-    url_file_name(url.as_str(), M3U_COPY)
 }
 
 /// The text at `url`, of at most MAX_TEXT_BYTES.

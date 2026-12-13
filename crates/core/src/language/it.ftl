@@ -161,7 +161,10 @@ search = Cerca
 search-title = Cerca
 search-space = spazio
 search-delete = cancella
-search-hint = Scrivi per cercare tra i canali della lista e gli eventi delle cartelle già aperte
+search-hint = Scrivi per cercare canali ed eventi
+search-loading = Ricerca degli eventi…
+search-source = Ricerca su { $source }…
+search-unavailable = Alcune sorgenti non sono disponibili
 search-found = { $count ->
     [one] 1 trovato
    *[other] { $count } trovati

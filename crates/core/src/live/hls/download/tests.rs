@@ -136,3 +136,31 @@ fn a_playlist_is_never_a_continuous_stream() {
     assert!(ts::is_transport_stream(&text));
     assert!(!is_continuous(&text));
 }
+
+#[test]
+fn a_failing_playlist_can_be_left_before_the_first_segment() {
+    use crate::live::Quality;
+    for manual in [false, true] {
+        let choice = QualityChoice::default();
+        let viewer = choice.clone();
+        let (address, asked) = serve_status(move |path| match path {
+            "/master" => (200, b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100,RESOLUTION=320x180\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=200,RESOLUTION=640x360\nhigh\n".to_vec()),
+            "/high" => {
+                if manual {
+                    viewer.set(Quality::Lines(180));
+                }
+                (503, Vec::new())
+            }
+            "/low" => (200, b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\na.ts\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST\n".to_vec()),
+            _ => (200, path.as_bytes().to_vec()),
+        });
+        let stop = Stop::new(&Arc::new(AtomicBool::new(false)));
+        let playable = Playable::direct(format!("{address}/master").parse().unwrap(), Vec::new());
+        let live = Live::resolve(&playable, &stop, Arc::default(), &choice, None).unwrap().unwrap();
+        let mut stream = live.open(&stop).unwrap().main;
+        let mut bytes = String::new();
+        stream.read_to_string(&mut bytes).unwrap();
+        assert_eq!(bytes, "/a.ts/b.ts");
+        assert_eq!(asked.lock().unwrap().iter().filter(|p| *p == "/high").count(), if manual { 1 } else { 2 });
+    }
+}

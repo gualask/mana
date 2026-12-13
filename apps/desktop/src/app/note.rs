@@ -47,7 +47,7 @@ impl App {
     /// What the folder on top says (`Folders::status`), if one is.
     fn folder_status(&self) -> Option<String> {
         let level = self.levels.top();
-        self.folders.status(&level.folder()?.name, level.rows.is_empty(), self.language)
+        self.folders.status(level.folder()?, level.rows.is_empty(), self.language)
     }
 
     /// What the list's state says while it has no channels: on its way,

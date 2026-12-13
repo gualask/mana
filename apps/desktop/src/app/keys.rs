@@ -128,7 +128,6 @@ impl App {
     /// Shows the list over the video where it was left.
     pub(super) fn open_list(&mut self) {
         self.list_open = true;
-        self.refresh_folder();
     }
 
     /// Esc: goes back a level, else hides the list, else stops the video;
@@ -137,22 +136,32 @@ impl App {
     fn go_back(&mut self, tx: &mut Tx) -> bool {
         match escape(self.home(), self.list_open, self.levels.depth()) {
             Escape::Stop | Escape::Nothing if self.full_screen.get() => tx.set_full_screen(false),
-            Escape::Up => {
-                // Closing the search gives the focus back to «Search», as on the TV.
-                let search = matches!(self.levels.top().kind, Kind::Search);
-                self.levels.close();
-                self.version += 1;
-                self.focus = if search { Focus::Search } else { Focus::Rows };
-            }
+            Escape::Up => self.close_level(),
             Escape::Hide => self.list_open = false,
-            Escape::Stop => {
-                self.session.stop();
-                self.note = Note::None;
-                self.refresh_folder();
-            }
+            Escape::Stop => self.stop_playback(),
             Escape::Nothing => return false,
         }
         true
+    }
+
+    fn close_level(&mut self) {
+        let search = matches!(self.levels.top().kind, Kind::Search);
+        if search {
+            self.folders.end_search();
+        }
+        self.levels.close();
+        self.version += 1;
+        self.focus = if search { Focus::Search } else { Focus::Rows };
+    }
+
+    fn stop_playback(&mut self) {
+        self.session.stop();
+        self.note = Note::None;
+        if self.searching() {
+            self.refresh_search();
+        } else {
+            self.refresh_folder();
+        }
     }
 
     /// Text typed outside a field: into the text field on screen, which
@@ -228,8 +237,7 @@ impl App {
         self.version += 1;
     }
 
-    /// Asks the open folder's source again, if its events are old: as the
-    /// list opens over the video.
+    /// Refresh the visible folder when returning home.
     fn refresh_folder(&mut self) {
         if let Some(folder) = self.levels.iter().rev().find_map(Level::folder) {
             self.folders.refresh(folder);
@@ -240,6 +248,7 @@ impl App {
     /// before closes.
     pub(super) fn play(&mut self, name: String, program: Program) {
         (self.signals, self.signals_open) = (None, false);
+        self.folders.stop_loading();
         match self.session.play(name, program, Settings::default()) {
             Ok(()) => {
                 self.list_open = false;
