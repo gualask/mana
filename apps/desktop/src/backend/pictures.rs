@@ -136,10 +136,14 @@ mod macos {
             let matrix = match color.matrix {
                 Matrix::Bt601 => kCVImageBufferYCbCrMatrix_ITU_R_601_4,
                 Matrix::Bt709 => kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                Matrix::Bt2020 => kCVImageBufferYCbCrMatrix_ITU_R_2020,
             };
             let transfer = match color.transfer {
                 Transfer::Srgb => kCVImageBufferTransferFunction_sRGB,
                 Transfer::Bt709 => kCVImageBufferTransferFunction_ITU_R_709_2,
+                Transfer::Linear => kCVImageBufferTransferFunction_Linear,
+                Transfer::Pq => kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
+                Transfer::Hlg => kCVImageBufferTransferFunction_ITU_R_2100_HLG,
             };
             buffer.set_attachment(kCVImageBufferYCbCrMatrixKey, matrix.as_ref(), CVAttachmentMode::ShouldPropagate);
             buffer.set_attachment(kCVImageBufferTransferFunctionKey, transfer.as_ref(), CVAttachmentMode::ShouldPropagate);

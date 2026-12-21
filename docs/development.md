@@ -70,13 +70,12 @@ cargo update -p rune
 cargo test --workspace
 ```
 
-Rune's API changes often, so an update may need the desktop adjusted. Cargo
-applies a dependency's `[patch.crates-io]` only from the workspace root, so
-the root `Cargo.toml` repeats Rune's own: after an update, compare them with
-those in Rune's `Cargo.toml` and add any it added. The desktop takes Rune
-without the default features it has no use for
-([apps/desktop/Cargo.toml](../apps/desktop/Cargo.toml)): one Rune adds to its
-defaults stays off until it is listed there.
+Rune's API changes often, so an update may need the desktop adjusted. The
+desktop takes Rune without the default features it has no use for
+([apps/desktop/Cargo.toml](../apps/desktop/Cargo.toml)), so one Rune adds to
+its defaults stays off until it is listed there. Rune also moves parts that
+were always built behind new default features: after an update, compare its
+`default` list in `crates/rune/Cargo.toml` with the desktop's.
 
 ## Lab
 

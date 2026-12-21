@@ -15,10 +15,15 @@ cpal = "0.18.2"
 mana-core = { path = "../../crates/core", features = ["decoder"] }
 # Rune's development branch, at the revision Cargo.lock holds: `cargo update -p
 # rune` takes the latest (docs/development.md, Rune). Its default features
-# but those the app has no use for: Rune's audio clips (the sound goes
-# through cpal), SVG and PNG images (the core decodes the logos), the
-# spelling check and the web's video.
-rune = { git = "https://github.com/anomalyco/rune", branch = "dev", default-features = false, features = ["tooling", "accessibility", "embedded-fonts", "metal-backend", "dbus", "x11", "wayland-csd-title"] }
+# but those the app has no use for: audio and video players (the sound goes
+# through cpal), images (the core decodes the logos), blurred layers, shaders
+# of the app's own, the spelling check and the web's parts.
+rune = { git = "https://github.com/anomalyco/rune", branch = "dev", default-features = false, features = [
+    "tooling", "accessibility", "macos-standard-menus",
+    "embedded-fonts", "aat", "autohint", "tt-hinting", "text-edit",
+    "native-surface", "virtual-list", "retained-paint", "partial-damage",
+    "metal-backend", "cpu-boot", "dbus", "x11",
+] }
 url = "2"
 
 # The pool of CoreVideo buffers the decoder writes into (backend/pictures.rs)

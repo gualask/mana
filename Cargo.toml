@@ -19,17 +19,3 @@ panic = "abort"
 # Symbols kept: the TV package checks the binary's floats with them, then
 # strips it (tools/webos/floats.py).
 strip = false
-
-# Rune's own patches, as its root Cargo.toml lists them: Cargo applies a
-# dependency's patches only from the workspace root, so a patch Rune adds
-# goes here too (docs/development.md, Rune).
-[patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-parley_engine = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", branch = "dev" }
-naga = { git = "https://github.com/anomalyco/rune", branch = "dev" }

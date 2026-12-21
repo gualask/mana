@@ -267,10 +267,8 @@ Constraints found in the trial with Rune:
   the backend pairs each picture with the first frame that drew
   it to measure its way to the screen
   ([screen.rs](../apps/desktop/src/backend/screen.rs)). On a 60 Hz MacBook
-  Air it takes about 32 ms, steady: after a slow frame Rune skips a
-  refresh or two to empty the frames queued for the display, and frames
-  reach it again at the refresh Rune aims them at
-  (`FrameEncoded::presents_at`). Before
+  Air it takes about 30 ms, steady: after a slow frame Rune skips a
+  refresh or two to empty the frames queued for the display. Before
   [anomalyco/rune#4098](https://github.com/anomalyco/rune/issues/4098)
   was fixed, a window that draws every refresh, as the app's does with
   50 fps pictures and its 100 ms timer, stayed one or two refreshes
