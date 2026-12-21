@@ -237,6 +237,9 @@ impl Client {
 /// a third of AES-GCM on NEON: offered first, servers that follow the
 /// client's preference pick it (Akamai's do, CloudFront's keep AES-128).
 /// AES-128 comes before AES-256, which takes 14 rounds instead of 10.
+/// rustls deprecates ring since 0.23.48 for its lack of post-quantum key
+/// exchange alone; another library has to be measured on the TV first.
+#[expect(deprecated)]
 fn crypto_provider() -> rustls::crypto::CryptoProvider {
     use rustls::CipherSuite::*;
     let mut provider = rustls::crypto::ring::default_provider();

@@ -23,7 +23,7 @@ The tools needed are listed in the [requirements](development.md#requirements):
 and LLVM's `objdump` is needed for the package's float check. The `.2.28`
 suffix limits symbols to the TV's glibc; flags and ABI are in
 [.cargo/config.toml](../.cargo/config.toml). The app uses an LGPL FFmpeg
-9.0.2 included in the package, built with zig as shared libraries with only
+9.0.3 included in the package, built with zig as shared libraries with only
 the components in use: the first build prepares it in `private/ffmpeg/prefix`
 ([tools/webos/ffmpeg.py](../tools/webos/ffmpeg.py), about one minute).
 
@@ -58,7 +58,7 @@ results are in the
 [sources on LG TVs](sources/tv-lg.md#system-libraries-from-webos-6-onwards).
 The package carries the libraries in `lib/`, and the LGPL text and the build
 note in `licenses/ffmpeg/`; next to the IPK, in `dist/`, goes the
-corresponding source `ffmpeg-9.0.2.tar.xz`. The TV's FFmpeg is not used: its
+corresponding source `ffmpeg-9.0.3.tar.xz`. The TV's FFmpeg is not used: its
 ABI changes from one webOS generation to the next.
 
 The app's icons are the two files beside `package.py`, `icon.png` and
@@ -325,7 +325,7 @@ webOS 6 the following are verified:
   (separate audio as packed audio, raw AAC with ID3 timestamps); Nove (CMAF
   fMP4, segments shorter than the declared maximum duration). The TV's
   FFmpeg 4.0 loses the audio of fMP4 fragments with more than one `trun` box
-  (for example the ireplay.tv test stream), the FFmpeg 9.0.2 included in the
+  (for example the ireplay.tv test stream), the FFmpeg 9.0.3 included in the
   app does not: of the 251 Italian live streams reachable from the iptv-org
   list, 241 are TS and the 10 fMP4 ones have a single `trun`. The official
   live streams of Mediaset and La7 use DRM and remain out of reach;
