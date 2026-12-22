@@ -109,6 +109,34 @@ fn a_decoder_short_of_data_pauses_until_it_has_the_lead_again() {
 }
 
 #[test]
+fn a_hole_longer_than_the_lead_is_played_through() {
+    const HOLE_US: i64 = LEAD_US + 300_000;
+    let started = Instant::now();
+    let fed = run(|feeder, _| {
+        assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        // A segment is missing: only what comes after it moves the position.
+        assert!(feeder.feed_video(b"au", 0, Some(HOLE_US), Some(HOLE_US), None)?);
+        Ok(())
+    });
+    assert_eq!(fed.video, [0, HOLE_US * 1000]);
+    // In real time: handed once the clock is within the lead of it.
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(300) && took < Duration::from_secs(3), "{took:?}");
+}
+
+#[test]
+fn a_decoder_that_does_not_show_what_it_has_gets_no_more_than_the_lead() {
+    run(|feeder, _| {
+        assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        assert!(feeder.backend.pause());
+        assert!(feeder.feed_video(b"au", 0, Some(40_000), Some(40_000), None)?);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(feeder.playing_at(), Some(0));
+        Ok(())
+    });
+}
+
+#[test]
 fn a_full_decoder_is_retried() {
     let fed = run(|feeder, fed| {
         fed.lock().unwrap().refuse = 2;

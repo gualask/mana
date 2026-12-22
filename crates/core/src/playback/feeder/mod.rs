@@ -1,6 +1,7 @@
 //! Feeds packets to the decoder at most a fixed lead ahead of the frame it
 //! is displaying. Pacing on the displayed position rather than on our own
-//! clock absorbs any clock rate difference. While data is missing the
+//! clock absorbs any clock rate difference; our own only carries it over a
+//! hole in the stream, where no frame moves it. While data is missing the
 //! decoder is paused before it runs dry: left playing, its clock runs on
 //! through the gap and it then races through the data that comes after.
 
@@ -225,8 +226,8 @@ impl<'a> Feeder<'a> {
         Ok(true)
     }
 
-    /// Sleeps until `schedule` is at most the lead ahead of the displayed
-    /// frame, or of the wall clock before the first frame is displayed. A
+    /// Sleeps until `schedule` is at most the lead ahead of the decoder's
+    /// clock, or of the wall clock before the first frame is displayed. A
     /// decoder paused for lack of data resumes once it has the lead.
     fn wait_for_room(&mut self, schedule: i64) -> Result<bool, Error> {
         let lead = LEAD_US;
@@ -235,7 +236,7 @@ impl<'a> Feeder<'a> {
             if self.stop.load(Ordering::Relaxed) {
                 return Ok(false);
             }
-            let position = self.displayed().unwrap_or_else(|| started.elapsed().as_micros() as i64);
+            let position = self.playing_at().unwrap_or_else(|| started.elapsed().as_micros() as i64);
             if schedule <= position + lead {
                 return Ok(true);
             }

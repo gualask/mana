@@ -238,8 +238,9 @@ unloading: one left alive holds on to the decoder, and after two channels
 the B1 refuses loading (error 601).
 
 Data goes to the TV at most 1.5 s ahead of the frame it is showing,
-regulated on the presented position and not on a clock of its own. The
-demuxer reads on its own thread: when data is missing the pipeline pauses
+regulated on the presented position and not on a clock of its own, except
+across a hole in the stream: past the last frame the TV has, the position
+stays while its clock runs on, so the time since then counts too. The demuxer reads on its own thread: when data is missing the pipeline pauses
 with less than 0.5 s ahead and restarts when it again has the full lead. Left
 running, Starfish advances its clock even with nothing to play and then runs
 at about 2× to catch up, out of sync. A jump in the timestamps or the move to
