@@ -34,8 +34,8 @@ fn main() {
             .or_else(Ffmpeg::from_pkg_config)
             .unwrap_or_else(|| {
                 panic!(
-                    "FFmpeg non trovato: installarlo (Homebrew `ffmpeg`, su Linux i pacchetti di sviluppo di \
-                     libavformat) o indicarne il prefisso con MANA_FFMPEG"
+                    "FFmpeg not found: install it (Homebrew's `ffmpeg`, on Linux the development packages of \
+                     libavformat) or name its prefix with MANA_FFMPEG"
                 )
             }),
     };
