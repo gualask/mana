@@ -61,7 +61,7 @@ fn use_aes_instructions() -> bool {
 }
 
 /// Nanoseconds per byte and MB/s of `decrypt` on a segment, over 2 s.
-fn decryption(name: &str, decrypt: fn(&[u8; 16], &[u8; 16], &mut Vec<u8>) -> Result<(), &'static str>) {
+fn decryption(name: &str, decrypt: fn(&[u8; 16], &[u8; 16], &mut Vec<u8>) -> Result<(), decrypt::Error>) {
     let (key, iv) = ([0x2b; 16], [0x0f; 16]);
     let mut segment = vec![0x5a; SEGMENT_BYTES];
     // Random data has no valid padding: the error comes after the whole
