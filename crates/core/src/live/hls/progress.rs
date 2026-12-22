@@ -71,8 +71,10 @@ impl Progress {
 /// A point in the time of a stream, the start of a segment, as variants
 /// share it: its date, when the playlist has EXT-X-PROGRAM-DATE-TIME; else
 /// its distance from the start of an ended playlist, or from the live edge
-/// when the playlist was fetched.
+/// when the playlist was fetched. Its number tells it only within what the
+/// distance from the live edge leaves open.
 struct Position {
+    sequence: u64,
     date: Option<f64>,
     from_start: f64,
     from_end: f64,
@@ -87,13 +89,19 @@ impl Position {
         let starts = starts(playlist);
         let at = starts.iter().find(|s| s.sequence >= next).unwrap_or(starts.last().expect("the end is a start"));
         let total = starts.last().map_or(0.0, |s| s.time);
-        Self { date: at.date, from_start: at.time, from_end: total - at.time, ended: playlist.ended, fetched_at }
+        Self { sequence: at.sequence, date: at.date, from_start: at.time, from_end: total - at.time, ended: playlist.ended, fetched_at }
     }
 
     /// The segment of `playlist`, fetched at `fetched_at`, that starts
     /// nearest to this point: by date when both have one, else by distance
     /// from the start of two ended playlists, else from the live edge,
     /// which moved on meanwhile. Past its last segment, the one to come.
+    ///
+    /// The live edge moves a segment at a time, so its distance is off by
+    /// up to one: the nearest start alone would skip a segment published
+    /// between the two downloads, or repeat one when the next is almost
+    /// due. A segment that near with the same number is the one, as most
+    /// variants share their numbering, though none has to.
     fn find(&self, playlist: &MediaPlaylist, fetched_at: Instant) -> u64 {
         let starts = starts(playlist);
         let total = starts.last().map_or(0.0, |s| s.time);
@@ -103,6 +111,10 @@ impl Position {
             _ => {
                 let since = fetched_at.saturating_duration_since(self.fetched_at).as_secs_f64();
                 let time = total - (self.from_end + since);
+                let target = playlist.target_duration.as_secs_f64();
+                if starts.iter().any(|s| s.sequence == self.sequence && (s.time - time).abs() < target) {
+                    return self.sequence;
+                }
                 Box::new(move |s| (s.time - time).abs())
             }
         };
@@ -208,6 +220,18 @@ mod tests {
         assert_eq!(switched(&old, 103, &numbered(11, 6, 2.0, ""), Duration::from_secs(2)), 13);
         // All sent: the next one to come.
         assert_eq!(switched(&old, 106, &numbered(500, 6, 2.0, ""), Duration::ZERO), 506);
+    }
+
+    #[test]
+    fn a_switch_neither_skips_nor_repeats_a_segment_published_around_it() {
+        // Segment 15 was the last one, 16 is to come.
+        let old = playlist(6, 2.0);
+        // Published right after the old playlist was fetched: it is there.
+        assert_eq!(switched(&old, 16, &numbered(11, 6, 2.0, ""), Duration::from_millis(50)), 16);
+        // Almost a segment later, still not published: it is the next one.
+        assert_eq!(switched(&old, 16, &playlist(6, 2.0), Duration::from_millis(1950)), 16);
+        // A number the variants share by chance, a segment or more away.
+        assert_eq!(switched(&old, 13, &numbered(12, 6, 2.0, ""), Duration::ZERO), 15);
     }
 
     #[test]
