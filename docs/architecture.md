@@ -272,11 +272,11 @@ Constraints found in the trial with Rune:
   [anomalyco/rune#4098](https://github.com/anomalyco/rune/issues/4098)
   was fixed, a window that draws every refresh, as the app's does with
   50 fps pictures and its 100 ms timer, stayed one or two refreshes
-  behind after a slow frame, up to 66 ms. Without the measure, the sound
-  came 70 to 86 ms before the picture in recordings of the window; with
-  it, 24 ms on the clip and 29 ms on the lab's live stream, within 1 to
-  4 ms, most of which is the output's latency the recording leaves out
-  (7 December 2026, `dev/tv/avsync.py`);
+  behind after a slow frame, up to 66 ms. In recordings of the window the
+  sound comes 3 to 11 ms before the picture, on six of the clip and one of
+  the lab's live stream (21 December 2026, `dev/tv/avsync.py`); they leave
+  out the output's latency, which brings it later by as much. Without the
+  measure it came 50 to 66 ms earlier still;
 - Rune's built-in `Player` is of no use: it uses AVFoundation and Media
   Foundation, does not exist on Linux and does not accept Mana's byte stream.
 

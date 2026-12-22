@@ -17,6 +17,9 @@ import subprocess
 
 AUDIO_RATE = 48000
 WINDOW = 48  # samples per envelope step: 1 ms
+# A recording's audio can start after its video, by 17 ms or by 83 in those of
+# a window: silence up to its start, so that a sample's place is its time.
+FROM_START = 'aresample=async=1:first_pts=0'
 BEEP_BAND = 'bandpass=f=1000:width_type=q:w=8,bandpass=f=1000:width_type=q:w=8'
 MIN_GAP = 0.5  # seconds between two flashes
 MAX_PAIR = 0.5  # seconds between a flash and its beep
@@ -45,7 +48,7 @@ def flash_onsets(path, threshold):
 def beep_envelope(path):
     """1 ms peak envelope of the 1 kHz band, as (values, step seconds)."""
     command = ['ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error', '-i', path, '-vn',
-               '-af', BEEP_BAND, '-ac', '1', '-ar', str(AUDIO_RATE), '-f', 's16le', '-']
+               '-af', f'{FROM_START},{BEEP_BAND}', '-ac', '1', '-ar', str(AUDIO_RATE), '-f', 's16le', '-']
     samples = array.array('h', subprocess.run(command, capture_output=True, check=True).stdout)
     envelope = [max(map(abs, samples[i:i + WINDOW])) for i in range(0, len(samples) - WINDOW, WINDOW)]
     return envelope, WINDOW / AUDIO_RATE
