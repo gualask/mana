@@ -21,7 +21,7 @@ fn noise(seed: u32, count: usize) -> Vec<u8> {
 /// padding, so a block of it, encrypted with the crate, follows them.
 #[test]
 fn decrypts_the_nist_vectors() {
-    use aes::cipher::{BlockEncrypt, KeyInit};
+    use aes::cipher::{BlockCipherEncrypt, KeyInit};
     assume_from_environment();
     let key: [u8; 16] = hex("2b7e151628aed2a6abf7158809cf4f3c").try_into().unwrap();
     let iv: [u8; 16] = hex("000102030405060708090a0b0c0d0e0f").try_into().unwrap();
@@ -69,13 +69,13 @@ fn agrees_with_the_aes_crate_on_any_length_and_refuses_bad_padding() {
     }
     // Valid padding of every length, through encryption with the crate.
     for count in 1..=BLOCK {
-        use aes::cipher::{BlockEncryptMut, KeyIvInit};
+        use aes::cipher::{BlockModeEncrypt, KeyIvInit};
         let (key, iv) = ([7u8; 16], [9u8; 16]);
         let plain = noise(count as u32, 3 * BLOCK - count);
         let mut buffer = plain.clone();
         buffer.resize(3 * BLOCK, 0);
         let encryptor = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &iv.into());
-        let mut data = encryptor.encrypt_padded_mut::<Pkcs7>(&mut buffer, plain.len()).unwrap().to_vec();
+        let mut data = encryptor.encrypt_padded::<Pkcs7>(&mut buffer, plain.len()).unwrap().to_vec();
         decrypt(&key, &iv, &mut data).unwrap();
         assert_eq!(data, plain, "{count} bytes of padding");
     }

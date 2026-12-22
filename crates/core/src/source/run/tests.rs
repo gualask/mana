@@ -84,7 +84,7 @@ fn envelope(target: &str, tamper: bool) -> String {
     let (key, mask, iv, aad) = ([7u8; 32], [0x5au8; 32], [9u8; 12], b"stream-synthetic-envelope:v1");
     let cipher = aes_gcm::Aes256Gcm::new_from_slice(&key).unwrap();
     let plain = format!(r#"{{"u":"{target}","e":1}}"#);
-    let mut data = cipher.encrypt(aes_gcm::Nonce::from_slice(&iv), Payload { msg: plain.as_bytes(), aad }).unwrap();
+    let mut data = cipher.encrypt(&iv.into(), Payload { msg: plain.as_bytes(), aad }).unwrap();
     if tamper {
         data[0] ^= 1;
     }

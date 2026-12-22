@@ -5,7 +5,7 @@ use aes::{Aes128, Aes192, Aes256};
 use aes_gcm::aead::consts::U12;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{AesGcm, Nonce};
-use cbc::cipher::{BlockDecryptMut, KeyIvInit, StreamCipher, block_padding::Pkcs7};
+use cbc::cipher::{BlockModeDecrypt, KeyIvInit, StreamCipher, block_padding::Pkcs7};
 
 use crate::source::Mode;
 
@@ -32,13 +32,11 @@ macro_rules! by_key {
 pub fn decrypt(mode: Mode, key: &[u8], iv: &[u8], data: &[u8], aad: Option<&[u8]>) -> Result<Vec<u8>, String> {
     match mode {
         Mode::Gcm => {
-            if iv.len() != 12 {
-                return Err(format!("GCM IV of {} bytes, 12 are needed", iv.len()));
-            }
+            let nonce = <&Nonce<U12>>::try_from(iv).map_err(|_| format!("GCM IV of {} bytes, 12 are needed", iv.len()))?;
             by_key!(key, C => {
                 let cipher = AesGcm::<C, U12>::new_from_slice(key).map_err(|e| e.to_string())?;
                 cipher
-                    .decrypt(Nonce::<U12>::from_slice(iv), Payload { msg: data, aad: aad.unwrap_or_default() })
+                    .decrypt(nonce, Payload { msg: data, aad: aad.unwrap_or_default() })
                     .map_err(|_| "GCM authentication failed".to_string())
             })
         }
@@ -46,7 +44,7 @@ pub fn decrypt(mode: Mode, key: &[u8], iv: &[u8], data: &[u8], aad: Option<&[u8]
         Mode::Cbc => by_key!(key, C => {
             let decryptor = cbc::Decryptor::<C>::new_from_slices(key, iv).map_err(|e| e.to_string())?;
             let mut buffer = data.to_vec();
-            let plain = decryptor.decrypt_padded_mut::<Pkcs7>(&mut buffer).map_err(|_| "CBC padding wrong".to_string())?;
+            let plain = decryptor.decrypt_padded::<Pkcs7>(&mut buffer).map_err(|_| "CBC padding wrong".to_string())?;
             Ok(plain.to_vec())
         }),
     }

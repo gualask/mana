@@ -2,14 +2,14 @@
 //! padding: with the ARMv8 AES instructions once the app declares that a
 //! 32-bit ARM CPU has them, as the B1's Cortex-A73 does in AArch32, which
 //! neither ring nor the aes crate use there (docs/sources/performance.md);
-//! else with the aes crate, which detects AES-NI on x86 and uses ARMv8's on
-//! aarch64 only when built with `--cfg aes_armv8`. Telling whether the CPU
-//! has them is the platform's: the core has no code of one OS.
+//! else with the aes crate, which detects AES-NI on x86 and ARMv8's on
+//! aarch64 by itself. Telling whether a 32-bit ARM CPU has them is the
+//! platform's: the core has no code of one OS.
 
 #[cfg(target_arch = "arm")]
-use aes::cipher::block_padding::RawPadding;
+use aes::cipher::block_padding::Padding;
 use aes::cipher::block_padding::Pkcs7;
-use aes::cipher::{BlockDecryptMut, KeyIvInit};
+use aes::cipher::{BlockModeDecrypt, KeyIvInit};
 
 const BLOCK: usize = 16;
 
@@ -52,7 +52,7 @@ pub(super) fn decrypt(key: &Key, iv: &[u8; BLOCK], data: &mut Vec<u8>) -> Result
 /// As `decrypt`, with the aes crate.
 pub(super) fn software(key: &Key, iv: &[u8; BLOCK], data: &mut Vec<u8>) -> Result<(), Error> {
     let length = cbc::Decryptor::<aes::Aes128>::new(key.into(), iv.into())
-        .decrypt_padded_mut::<Pkcs7>(data)
+        .decrypt_padded::<Pkcs7>(data)
         .map_err(|_| Error::Padding)?
         .len();
     data.truncate(length);

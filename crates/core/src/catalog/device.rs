@@ -36,7 +36,7 @@ impl Device {
 
     fn create(&self) -> Option<String> {
         let mut bytes = [0; 16];
-        if let Err(error) = getrandom::getrandom(&mut bytes) {
+        if let Err(error) = getrandom::fill(&mut bytes) {
             log!("device identifier not created: {error}");
             return None;
         }
