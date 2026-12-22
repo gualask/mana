@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::time::Instant;
+use std::sync::Arc;
 
 use super::*;
 
@@ -114,6 +114,89 @@ fn credentials_go_only_to_the_origins_the_source_names() {
     }
     assert!(has(&at_other, "user-agent: vlc/3.0") && has(&at_other, "referer:"));
     assert!(!has(&at_other, "cookie:") && !has(&at_other, "authorization:"));
+}
+
+/// Answers each request on a local port, all on the connection it came
+/// with, with the status and the `Location` that `answer` gives for its
+/// path; records the request lines and, after them, the headers of
+/// `CREDENTIALS`, and counts the connections.
+fn redirecting(answer: fn(&str) -> (u16, &'static str)) -> (Url, Arc<std::sync::Mutex<(usize, Vec<String>)>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    let seen = Arc::new(std::sync::Mutex::new((0, Vec::new())));
+    let recorded = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            recorded.lock().unwrap().0 += 1;
+            let mut reader = BufReader::new(stream);
+            let (mut line, mut request, mut length) = (String::new(), String::new(), 0);
+            while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
+                let (name, value) = line.split_once(':').unwrap_or_default();
+                if request.is_empty() {
+                    request = line.trim_end_matches(" HTTP/1.1\r\n").to_string();
+                } else if CREDENTIALS.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+                    request += &format!(" +{name}");
+                } else if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap();
+                }
+                if line == "\r\n" {
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body).unwrap();
+                    let (status, location) = answer(request.split(' ').nth(1).unwrap());
+                    let head = format!("HTTP/1.1 {status} X\r\nLocation: {location}\r\nContent-Length: 4\r\n\r\nbody");
+                    reader.get_mut().write_all(head.as_bytes()).unwrap();
+                    recorded.lock().unwrap().1.push(format!("{} {}", std::mem::take(&mut request), String::from_utf8(body).unwrap()));
+                    length = 0;
+                }
+                line.clear();
+            }
+        }
+    });
+    (url, seen)
+}
+
+#[test]
+fn redirects_are_followed_as_browsers_do_and_without_credentials() {
+    let (url, seen) = redirecting(|path| match path {
+        "/live" => (302, "cdn/../token=a b/caffè.m3u8?q={x}|y"),
+        "/api" => (303, "/answer"),
+        "/moved" => (307, "/api2"),
+        "/gone" => (301, "/missing"),
+        "/missing" => (404, ""),
+        "/loop" => (302, "/loop"),
+        _ => (200, ""),
+    });
+    let at = |path: &str| url.join(path).unwrap();
+    let secret = |name: &str| vec![(name.to_string(), "finto".to_string())];
+    let client = Client::for_source(secret("Cookie"), std::slice::from_ref(&url), None).unwrap();
+    let (served, body) = client.get_with_final_url(&at("/live"), 10).unwrap();
+    assert_eq!((served, body.as_slice()), (at("/token=a%20b/caff%C3%A8.m3u8?q={x}|y"), b"body".as_slice()));
+    let own = secret("Authorization");
+    assert_eq!(client.send("POST", &at("/api"), &own, Some(b"{}"), 10).unwrap().url, at("/answer"));
+    assert_eq!(client.send("POST", &at("/moved"), &own, Some(b"{}"), 10).unwrap().url, at("/api2"));
+    assert_eq!(client.get(&at("/gone"), 10).unwrap_err().status(), Some(404));
+    assert_eq!(client.get(&at("/loop"), 10).unwrap_err().status(), None);
+    let (connections, requests) = &*seen.lock().unwrap();
+    let expected = [
+        "GET /live +Cookie ",
+        "GET /token=a%20b/caff%C3%A8.m3u8?q={x}|y ",
+        "POST /api +Cookie +Authorization {}",
+        "GET /answer ",
+        "POST /moved +Cookie +Authorization {}",
+        "POST /api2 {}",
+        "GET /gone +Cookie ",
+        "GET /missing ",
+        "GET /loop +Cookie ",
+        "GET /loop ",
+        "GET /loop ",
+        "GET /loop ",
+        "GET /loop ",
+    ];
+    let mut requests = requests.clone();
+    // Headers of different names travel in no order.
+    requests.iter_mut().for_each(|r| *r = r.replace("+Authorization +Cookie", "+Cookie +Authorization"));
+    assert_eq!(requests, expected);
+    assert_eq!(*connections, 1, "redirects and refusals leave the connection to the next request");
 }
 
 #[test]

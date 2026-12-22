@@ -106,9 +106,9 @@ The sections below hold the measurements, should a weaker TV need them.
   and 20 s of samples: the previous build uses 0.13 cores, with
   `aes::soft::fixslice` at 18.5% of samples and the `hls` thread at 29.4%;
   the new one 0.11 cores, with no AES samples and `hls` at 13.9%.
-- ureq 2 keeps the connection pool in the `Agent`, and rustls resumes TLS
-  1.3 sessions by default
-  ([ureq](https://docs.rs/ureq/2.12.1/src/ureq/lib.rs.html),
+- ureq keeps the connection pool in the `Agent` (a connection unused for
+  15 s is closed since ureq 3), and rustls resumes TLS 1.3 sessions by default
+  ([ureq](https://docs.rs/ureq/3.6.0/src/ureq/pool.rs.html),
   [rustls](https://docs.rs/rustls/0.23.46/src/rustls/client/builder.rs.html)),
   official. Mana creates one `Agent` per source
   ([net.rs](../../crates/core/src/net.rs)), and in the Rai Scuola profile

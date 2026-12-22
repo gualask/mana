@@ -6,12 +6,12 @@
 //! client made for that source carries them, and its credentials go only
 //! to the origins the source names itself.
 
+mod agent;
+
 use std::io::Read;
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use rustls::pki_types::{CertificateDer, pem::PemObject};
 use url::{Origin, Url};
 
 use crate::language::{Language, Localized, display_in_english};
@@ -25,8 +25,8 @@ pub const MAX_LINE_VALUE: usize = 4096;
 /// channel list or an M3U list it includes. RaiPlay's playlists are 242 KB,
 /// a two-hour window of 2 s segments is about 0.6 MB.
 pub const MAX_TEXT_BYTES: u64 = 4 * 1024 * 1024;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// The most redirects followed for one request.
+const MAX_REDIRECTS: usize = 4;
 /// Desktop Chrome's: the requests are those of a browser's HLS player,
 /// and servers refuse or treat differently clients they do not know. The
 /// version is kept recent, as a years-old one stands out too.
@@ -119,7 +119,7 @@ display_in_english!(Error);
 
 #[derive(Clone)]
 pub struct Client {
-    agent: ureq::Agent,
+    agent: agent::Agent,
     headers: Vec<(String, String)>,
     /// Where the CREDENTIALS among the headers go.
     credentials_for: Vec<Origin>,
@@ -136,24 +136,7 @@ impl Client {
     /// source gives itself (not those its playlists or answers lead to),
     /// and `root_certificate` (PEM) trusted in addition to the public roots.
     pub fn for_source(headers: Vec<(String, String)>, named: &[Url], root_certificate: Option<&Path>) -> Result<Self, String> {
-        let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-        if let Some(path) = root_certificate {
-            let pem = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            for certificate in CertificateDer::pem_slice_iter(&pem) {
-                roots.add(certificate.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-            }
-        }
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(crypto_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|e| e.to_string())?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let agent = ureq::AgentBuilder::new()
-            .tls_config(Arc::new(tls))
-            .timeout_connect(CONNECT_TIMEOUT)
-            .timeout_read(READ_TIMEOUT)
-            .user_agent(USER_AGENT)
-            .build();
+        let agent = agent::Agent::new(root_certificate)?;
         Ok(Self { agent, headers, credentials_for: named.iter().map(Url::origin).collect() })
     }
 
@@ -183,77 +166,73 @@ impl Client {
     /// read as it arrives: for a stream that never ends. Only each read
     /// has a time limit.
     pub fn open(&self, url: &Url) -> Result<(Url, Box<dyn Read + Send>), Error> {
-        self.request(url, None)
+        let (served, answer) = self.request("GET", url, &[], None, None)?;
+        Ok((served, Box::new(answer.into_body())))
     }
 
     /// A request as a source file writes it: `method` (GET or POST), its
     /// own `headers` on top of the client's, `body` if any; the answer's
     /// headers and its body, of at most `limit` bytes.
     pub fn send(&self, method: &str, url: &Url, headers: &[(String, String)], body: Option<&[u8]>, limit: u64) -> Result<Answer, Error> {
-        let mut request = self.prepare(method, url, None);
-        for (name, value) in headers {
-            request = request.set(name, value);
-        }
-        let response = match body {
-            Some(body) => request.send_bytes(body),
-            None => request.call(),
-        };
-        let response = response.map_err(|e| request_error(url, e))?;
-        let served = Url::parse(response.get_url()).unwrap_or_else(|_| url.clone());
-        let names = response.headers_names();
-        let headers = names.iter().filter_map(|name| Some((name.clone(), response.header(name)?.to_string()))).collect();
-        Ok(Answer { url: served, headers, body: read_rest(url, response.into_reader(), limit)? })
+        let (served, answer) = self.request(method, url, headers, body, None)?;
+        Ok(Answer { url: served, headers: answer.headers(), body: read_rest(url, answer.into_body(), limit)? })
     }
 
     fn fetch(&self, url: &Url, limit: u64, within: Option<Duration>) -> Result<(Url, Vec<u8>), Error> {
-        let (served, body) = self.request(url, within)?;
-        Ok((served, read_rest(url, body, limit)?))
+        let (served, answer) = self.request("GET", url, &[], None, within)?;
+        Ok((served, read_rest(url, answer.into_body(), limit)?))
     }
 
-    fn request(&self, url: &Url, within: Option<Duration>) -> Result<(Url, Box<dyn Read + Send>), Error> {
-        let response = self.prepare("GET", url, within).call().map_err(|e| request_error(url, e))?;
-        let served = Url::parse(response.get_url()).unwrap_or_else(|_| url.clone());
-        Ok((served, response.into_reader()))
-    }
-
-    /// A request with the client's headers, those with credentials only
-    /// to the origins its source names.
-    fn prepare(&self, method: &str, url: &Url, within: Option<Duration>) -> ureq::Request {
-        let mut request = self.agent.request_url(method, url);
-        if let Some(within) = within {
-            request = request.timeout(within);
+    /// The URL that served the answer and the answer, after its redirects:
+    /// a 307 or 308 asks for the same again, the others for a GET, as
+    /// browsers do. Where a redirect leads is not a URL the source names:
+    /// no credentials go there.
+    fn request(
+        &self,
+        method: &str,
+        url: &Url,
+        own: &[(String, String)],
+        body: Option<&[u8]>,
+        within: Option<Duration>,
+    ) -> Result<(Url, agent::Answer), Error> {
+        let deadline = within.map(|within| Instant::now() + within);
+        let (mut at, mut method, mut body) = (url.clone(), method, body);
+        for redirects in 0..=MAX_REDIRECTS {
+            let headers = self.headers_for(&at, own, redirects == 0);
+            let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+            let answer = self.agent.ask(method, &at, &headers, body, left).map_err(|e| transport(url, e))?;
+            let status = answer.status();
+            if status >= 400 {
+                answer.discard();
+                return Err(Error { kind: Kind::Status(status), path: loggable_path(url) });
+            }
+            let Some(location) = answer.redirect() else { return Ok((at, answer)) };
+            at = at.join(&location).map_err(|e| transport(url, format!("redirect: {e}")))?;
+            if !matches!(status, 307 | 308) {
+                (method, body) = ("GET", None);
+            }
+            answer.discard();
         }
+        Err(transport(url, "too many redirects".into()))
+    }
+
+    /// The headers of a request to `url`: the client's and, in place of
+    /// those of the same name, the request's `own`; with credentials only
+    /// when `first`, not after a redirect, and the client's only to the
+    /// origins its source names.
+    fn headers_for<'a>(&'a self, url: &Url, own: &'a [(String, String)], first: bool) -> Vec<(&'a str, &'a str)> {
         let named = self.credentials_for.contains(&url.origin());
-        for (name, value) in &self.headers {
-            if named || !CREDENTIALS.iter().any(|c| c.eq_ignore_ascii_case(name)) {
-                request = request.set(name, value);
+        let mut headers = vec![("User-Agent", USER_AGENT)];
+        for (list, trusted) in [(self.headers.as_slice(), first && named), (own, first)] {
+            for (name, value) in list {
+                if trusted || !CREDENTIALS.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+                    headers.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
+                    headers.push((name, value));
+                }
             }
         }
-        request
+        headers
     }
-}
-
-/// ring with its cipher suites in the order the CPU runs fastest. On 32-bit
-/// ARM ring has no hardware AES, and ChaCha20-Poly1305 on NEON costs about
-/// a third of AES-GCM on NEON: offered first, servers that follow the
-/// client's preference pick it (Akamai's do, CloudFront's keep AES-128).
-/// AES-128 comes before AES-256, which takes 14 rounds instead of 10.
-/// rustls deprecates ring since 0.23.48 for its lack of post-quantum key
-/// exchange alone; another library has to be measured on the TV first.
-#[expect(deprecated)]
-fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    use rustls::CipherSuite::*;
-    let mut provider = rustls::crypto::ring::default_provider();
-    if cfg!(target_arch = "arm") {
-        provider.cipher_suites.sort_by_key(|suite| match suite.suite() {
-            TLS13_CHACHA20_POLY1305_SHA256
-            | TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
-            | TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 => 0,
-            TLS13_AES_128_GCM_SHA256 | TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 | TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 => 1,
-            _ => 2,
-        });
-    }
-    provider
 }
 
 /// The rest of an answer that `open` gave, of at most `limit` bytes, as
@@ -270,19 +249,11 @@ pub fn read_rest(url: &Url, body: impl Read, limit: u64) -> Result<Vec<u8>, Erro
 
 /// Reading the body of an answer from `url` failed.
 pub fn read_error(url: &Url, error: &std::io::Error) -> Error {
-    Error { kind: Kind::Transport(error.to_string()), path: loggable_path(url) }
+    transport(url, error.to_string())
 }
 
-/// A failed request to `url`: the server's status, or what the transport
-/// reports and its cause.
-fn request_error(url: &Url, error: ureq::Error) -> Error {
-    match error {
-        ureq::Error::Status(code, _) => Error { kind: Kind::Status(code), path: loggable_path(url) },
-        ureq::Error::Transport(transport) => {
-            let cause = std::error::Error::source(&transport).map(|c| format!(": {c}")).unwrap_or_default();
-            Error { kind: Kind::Transport(format!("{}{cause}", transport.kind())), path: loggable_path(url) }
-        }
-    }
+fn transport(url: &Url, detail: String) -> Error {
+    Error { kind: Kind::Transport(detail), path: loggable_path(url) }
 }
 
 /// The URL's path for the log, without what may carry a token: the query

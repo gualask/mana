@@ -87,10 +87,10 @@ impl Lab {
     pub fn api(&self, path: &str, body: Option<&str>) -> serde_json::Value {
         let url = format!("{}{path}", self.origin("api"));
         let answer = match body {
-            Some(body) => ureq::post(&url).set("Content-Type", "application/json").send_string(body),
+            Some(body) => ureq::post(&url).header("Content-Type", "application/json").send(body),
             None => ureq::get(&url).call(),
         };
-        serde_json::from_str(&answer.unwrap().into_string().unwrap()).unwrap()
+        serde_json::from_str(&answer.unwrap().body_mut().read_to_string().unwrap()).unwrap()
     }
 }
 

@@ -21,9 +21,9 @@ regex = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
-ureq = { version = "2", default-features = false, features = ["gzip", "tls"] }
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 url = "2"
-webpki-roots = "0.26"
+webpki-root-certs = "1"
 
 [features]
 # Software decoding for a backend without a decoder of its own: the desktop.
