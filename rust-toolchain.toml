@@ -2,5 +2,5 @@
 # adopted by changing it here once the package's checks pass with it
 # (tools/webos/package.py) and the app plays on the TV.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 targets = ["armv7-unknown-linux-gnueabi"]

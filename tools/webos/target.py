@@ -14,7 +14,7 @@ ZIGBUILD_TARGET = f'{TARGET}.{GLIBC[0]}.{GLIBC[1]}'
 # The linker of the app and the compiler of FFmpeg, besides the Rust that
 # rust-toolchain.toml fixes. A new version is adopted by changing it here
 # once the package's checks pass with it and the app plays on the TV.
-TOOLS = {'zig': '0.17.1', 'cargo-zigbuild': '0.24.1'}
+TOOLS = {'zig': '0.17.1', 'cargo-zigbuild': '0.25.1'}
 
 
 def binary_name(manifest):
