@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use url::{Origin, Url};
 
 use crate::language::{Language, Localized, display_in_english};
@@ -138,7 +139,7 @@ impl Client {
         let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
         if let Some(path) = root_certificate {
             let pem = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            for certificate in rustls_pemfile::certs(&mut pem.as_slice()) {
+            for certificate in CertificateDer::pem_slice_iter(&pem) {
                 roots.add(certificate.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             }
         }
