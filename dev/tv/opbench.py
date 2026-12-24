@@ -12,15 +12,13 @@ import argparse
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
 # The TV access and the target shared with the build tools (tools/webos).
-sys.path.insert(0, str(ROOT / 'tools' / 'webos'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'webos'))
 
-from target import zigbuild
+from target import DEV_TOOLS, ROOT, zigbuild
 from tv import Tv
 
 BENCH = ROOT / 'dev' / 'tv' / 'opbench' / 'Cargo.toml'
-TOOLS_TARGET = ROOT / 'target' / 'dev-tools'
 # None keeps the flags of .cargo/config.toml.
 BUILDS = {
     'base': None,
@@ -35,7 +33,7 @@ def main():
     tv = Tv()
     for name, rustflags in BUILDS.items():
         upload = tv.run(f'cat > /tmp/mana-opbench-{name} && chmod +x /tmp/mana-opbench-{name}',
-                        stdin=zigbuild(BENCH, TOOLS_TARGET / f'opbench-{name}', rustflags).read_bytes())
+                        stdin=zigbuild(BENCH, DEV_TOOLS / f'opbench-{name}', rustflags).read_bytes())
         if upload.returncode:
             raise SystemExit('upload failed: ' + upload.stderr.decode(errors='replace'))
     for round_number in range(1, args.rounds + 1):

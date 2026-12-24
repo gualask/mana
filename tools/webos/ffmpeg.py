@@ -4,10 +4,11 @@
 The TV's own FFmpeg 4.0.2 is frozen with the firmware: it loses audio in
 fMP4 fragments with several `trun` boxes, aborts when its stream buffer is
 resized and does not analyse streams. This builds a pinned LGPL release as
-shared libraries with only what the shim uses, for the soft-float ABI and
-glibc 2.28 of the TV, into private/ffmpeg/prefix, which the app's build uses
-by default. The prefix also gets the LGPL text and a notice of the build,
-which tools/webos/package.py ships in the package.
+shared libraries with only what the shim uses, for the soft-float ABI, the
+CPU and the glibc the app is built for (tools/webos/target.py), into
+private/ffmpeg/prefix, which the app's build uses by default. The prefix also
+gets the LGPL text and a notice of the build, which tools/webos/package.py
+ships in the package.
 
 Usage: python3 tools/webos/ffmpeg.py [--jobs N]
 """
@@ -18,18 +19,18 @@ import shutil
 import subprocess
 import tarfile
 import urllib.request
-from pathlib import Path
 
-from target import check_tools
-from tv import ROOT
+from target import CPU, GLIBC, ROOT, check_tools
 
 VERSION = '9.1'
 SHA256 = '1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433'
 URL = f'https://ffmpeg.org/releases/ffmpeg-{VERSION}.tar.xz'
 WORK = ROOT / 'private' / 'ffmpeg'
 PREFIX = WORK / 'prefix'
-# As the Rust target: cortex-a9 with NEON, softfp calling convention.
-CC_FLAGS = '-target arm-linux-gnueabi.2.28 -mcpu=cortex_a9 -mfpu=neon -mfloat-abi=softfp'
+# As the Rust target, whose CPU zig spells with `_`: NEON, softfp calling
+# convention.
+CC_FLAGS = (f'-target arm-linux-gnueabi.{GLIBC[0]}.{GLIBC[1]} -mcpu={CPU.replace("-", "_")} '
+            '-mfpu=neon -mfloat-abi=softfp')
 COMPONENTS = [
     # Live TV containers; `file` for local files.
     '--enable-demuxer=mpegts,mov',
@@ -48,8 +49,13 @@ COMPONENTS = [
 ]
 
 
+def source_archive(version):
+    """Where the source of FFmpeg `version` is kept once downloaded."""
+    return WORK / 'download' / f'ffmpeg-{version}.tar.xz'
+
+
 def tarball():
-    path = WORK / 'download' / f'ffmpeg-{VERSION}.tar.xz'
+    path = source_archive(VERSION)
     if not path.is_file():
         path.parent.mkdir(parents=True, exist_ok=True)
         with urllib.request.urlopen(URL) as response:

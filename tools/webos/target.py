@@ -1,5 +1,5 @@
-"""The TV's Rust target, the tools that build for it and the app binary,
-shared by the webOS tools and the measurements in dev/tv."""
+"""The TV's Rust target, the tools that build for it, the app's identifier
+and binary, shared by the webOS tools and the measurements in dev/tv."""
 import os
 import subprocess
 import tomllib
@@ -11,6 +11,9 @@ TARGET = 'armv7-unknown-linux-gnueabi'
 # it, and the package refuses a library that needs a newer one.
 GLIBC = (2, 28)
 ZIGBUILD_TARGET = f'{TARGET}.{GLIBC[0]}.{GLIBC[1]}'
+# The flags the app is compiled with, and the CPU they name.
+RUSTFLAGS = tomllib.loads((ROOT / '.cargo' / 'config.toml').read_text())['target'][TARGET]['rustflags']
+CPU = next(flag.removeprefix('target-cpu=') for flag in RUSTFLAGS if flag.startswith('target-cpu='))
 # The linker of the app and the compiler of FFmpeg, besides the Rust that
 # rust-toolchain.toml fixes. A new version is adopted by changing it here
 # once the package's checks pass with it and the app plays on the TV.
@@ -26,10 +29,13 @@ def binary_name(manifest):
     return names[0]
 
 
+APP_ID = 'dev.mana.app'
 # The app's binary: the package's `main`, the process on the TV.
 APP_NAME = binary_name(ROOT / 'apps' / 'tv' / 'Cargo.toml')
 # As cargo leaves it, with the symbols the float check and the profiler read.
 APP_BINARY = ROOT / 'target' / TARGET / 'release' / APP_NAME
+# Where the measurements in dev/tv build the programs they run on the TV.
+DEV_TOOLS = ROOT / 'target' / 'dev-tools'
 
 
 def check_tools():

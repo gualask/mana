@@ -36,12 +36,11 @@ import tomllib
 from pathlib import Path
 
 import elf
+import ffmpeg
 import firmware
 import floats
-from target import APP_BINARY, APP_NAME, GLIBC, check_tools
+from target import APP_BINARY, APP_ID, APP_NAME, GLIBC, ROOT, check_tools
 
-ROOT = Path(__file__).resolve().parents[2]
-APP_ID = 'dev.mana.app'
 APP_DIR = f'usr/palm/applications/{APP_ID}'
 TITLE = 'Mana'
 # webOS 6 is the oldest supported: tools/webos/firmware.py checks it and
@@ -121,7 +120,7 @@ def arguments():
     parser = argparse.ArgumentParser(description='Package the webOS native app as .ipk.')
     parser.add_argument('--binary', type=Path, default=APP_BINARY)
     parser.add_argument('--out', type=Path, default=ROOT / 'dist')
-    parser.add_argument('--ffmpeg', type=Path, default=ROOT / 'private' / 'ffmpeg' / 'prefix')
+    parser.add_argument('--ffmpeg', type=Path, default=ffmpeg.PREFIX)
     return parser.parse_args()
 
 
@@ -227,7 +226,7 @@ def ffmpeg_source(binary, prefix):
     if not (prefix / 'lib' / soname).exists():
         raise SystemExit(f'{soname}: not in {prefix}/lib; run python3 tools/webos/ffmpeg.py')
     version = (prefix / 'NOTICE').read_text().split()[1]
-    archive = ROOT / 'private' / 'ffmpeg' / 'download' / f'ffmpeg-{version}.tar.xz'
+    archive = ffmpeg.source_archive(version)
     if not archive.is_file():
         raise SystemExit(f'{archive}: missing source archive; run python3 tools/webos/ffmpeg.py')
     return archive

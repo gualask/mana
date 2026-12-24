@@ -16,11 +16,12 @@ import tarfile
 import tomllib
 from pathlib import Path
 
-# The TV access shared with the build tools (tools/webos/tv.py).
+# The TV access and the target shared with the build tools (tools/webos).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'webos'))
 
 from clips import TV_CLIPS_DIR
-from tv import ROOT, Tv
+from target import ROOT
+from tv import Tv
 
 CERTIFICATE_NAME = 'lab-ca.pem'
 

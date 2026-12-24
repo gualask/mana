@@ -12,7 +12,8 @@ import sys
 import time
 from pathlib import Path
 
-from tv import APP_ID, REMOTE_LOG, Tv
+from target import APP_ID
+from tv import REMOTE_LOG, Tv
 
 REMOTE_IPK = '/tmp/mana.ipk'
 INSTALL_TIMEOUT = 60

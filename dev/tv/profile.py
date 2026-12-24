@@ -28,16 +28,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
 # The TV access and the target shared with the build tools (tools/webos).
-sys.path.insert(0, str(ROOT / 'tools' / 'webos'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'webos'))
 
 from floats import SOFT_FLOAT, SOFT_ROUNDING
-from target import APP_BINARY, APP_NAME, zigbuild
+from target import APP_BINARY, APP_NAME, DEV_TOOLS, ROOT, zigbuild
 from tv import Tv
 
 SAMPLER = ROOT / 'dev' / 'tv' / 'profile' / 'Cargo.toml'
-TOOLS_TARGET = ROOT / 'target' / 'dev-tools'
 REMOTE_SAMPLER = '/tmp/mana-sampler'
 SOFT_DIVISION = re.compile(r'__(?:u?divsi3|u?divmod[sd]i4|aeabi_u?idiv\w*|aeabi_u?ldivmod)')
 
@@ -50,7 +48,7 @@ def sample(seconds):
     pid = found.stdout.decode().split()
     if len(pid) != 1:
         raise SystemExit(f'the app is not running on the TV (pidof {APP_NAME}: {pid})')
-    sampler = zigbuild(SAMPLER, TOOLS_TARGET).read_bytes()
+    sampler = zigbuild(SAMPLER, DEV_TOOLS).read_bytes()
     upload = tv.run(f'cat > {REMOTE_SAMPLER} && chmod +x {REMOTE_SAMPLER}', stdin=sampler)
     if upload.returncode:
         raise SystemExit('upload failed: ' + upload.stderr.decode(errors='replace'))

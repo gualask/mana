@@ -8,10 +8,9 @@ not versioned):
 import os
 import re
 import subprocess
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-APP_ID = 'dev.mana.app'
+from target import ROOT
+
 APP_SOURCES = ROOT / 'apps' / 'tv' / 'src'
 
 
