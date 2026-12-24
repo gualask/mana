@@ -72,11 +72,12 @@ few milliseconds nobody sees.
 
 - ring removed hardware AES and GHASH on 32-bit ARM
   ([PR #2044](https://github.com/briansmith/ring/pull/2044)), official; the
-  `aes` 0.8.4 crate has the hardware path on x86 (AES-NI, detected) and on
-  aarch64 only with `--cfg aes_armv8`
-  ([lib.rs](https://docs.rs/aes/0.8.4/src/aes/lib.rs.html)),
-  official: on the Mac, without that option, it decrypts at 5.3 ns per byte,
-  as in software.
+  `aes` 0.9.4 crate detects the hardware path when it runs on x86 (AES-NI)
+  and on aarch64, and has none on 32-bit ARM
+  ([lib.rs](https://docs.rs/aes/0.9.4/src/aes/lib.rs.html)),
+  official: on an Apple M4 it decrypts at 0.22 ns per byte, and at 3.7 when
+  held to software with `--cfg aes_backend="soft"`
+  (`cargo run --release -p mana-opbench`, 24 December).
 - AWS-LC, BoringSSL and OpenSSL read `AT_HWCAP2` on 32-bit ARM and use
   hardware AES and PMULL
   ([AWS-LC's cpu_arm_linux.c](https://github.com/aws/aws-lc/blob/main/crypto/fipsmodule/cpucap/cpu_arm_linux.c),
@@ -115,7 +116,7 @@ few milliseconds nobody sees.
   samples, about 15% of the app's CPU.
 - Mana now decrypts segments with AESD and AESIMC in `asm!` when the kernel
   reports `HWCAP2_AES`, read by the app's platform layer
-  ([platform](../../apps/tv/src/platform/mod.rs)), otherwise with the `aes`
+  ([cpu.rs](../../apps/tv/src/platform/cpu.rs)), otherwise with the `aes`
   crate ([decrypt.rs](../../crates/core/src/live/hls/decrypt.rs)). Under QEMU
   (`arm32v5/debian`, with the AES instructions emulated) the crate decrypts
   at 49.6 ns per byte and the version with the instructions at 5.2. On the B1

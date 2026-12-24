@@ -33,13 +33,12 @@ operation, with its contract and its tests.
 
 ## Source files
 
-A source is one TOML file; JSON with the same data gives the same source.
-It has no version: an operation never changes meaning, a new meaning takes
-a new name, and a file using an operation this version of Mana does not
-know is rejected. [`config/examples/`](../config/examples/) holds one
-source for each chain of the [lab](local-lab.md), and
-[`rejected/`](../config/examples/rejected/) one case for each rule of
-[validation](#validation), named after its error.
+A source is one TOML file. It has no version: an operation never changes
+meaning, a new meaning takes a new name, and a file using an operation this
+version of Mana does not know is rejected.
+[`config/examples/`](../config/examples/) holds one source for each chain of
+the [lab](local-lab.md), and [`rejected/`](../config/examples/rejected/) one
+case for each rule of [validation](#validation), named after its error.
 
 ```toml
 id = "lab-events"           # letters, digits, - and _
@@ -251,12 +250,12 @@ domains.
 One loading pipeline, whatever the format:
 
 ```text
-file → TOML (or JSON) parser → common data model → Source → validation
+file → TOML parser → common data model → Source → validation
 ```
 
 The data model is the one TOML and JSON share
-([`Source::from_toml`](../crates/core/src/source/mod.rs)); the engine will
-receive the checked `Source` and never read extensions. Errors name the
+([`Source::from_toml`](../crates/core/src/source/mod.rs)); the engine
+receives the checked `Source` and never reads extensions. Errors name the
 flow, the step and the field, and a TOML error its line.
 
 ## JSON, TOML and YAML
@@ -281,5 +280,3 @@ duplicate keys are a TOML error.
 
 - JSON import into the same `Source`, with the file in the errors.
 - Catalogue pagination: no case has needed it.
-
-The order is in [Next steps](todo.md).

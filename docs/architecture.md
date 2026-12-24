@@ -65,15 +65,15 @@ existing Rust signatures.
 | `CatalogItem` | ID with source namespace, event/channel type, title, group/category, time and status when available, reference to the detail |
 | `StreamCandidate` | Stable ID within the event's context, label, declared language/quality, reference to the resolver and input to resolve |
 | `ResolutionOutcome` | Internal outcome of a resolver: resolved media resource or next candidate to resolve; failure uses `Failure` |
-| `PlayableStream` | Concrete media resource, detected protocol, HTTP policy for manifests/segments/keys, known or unknown expiry, opaque reference for renewal |
+| `PlayableStream` | Concrete media resource, detected protocol, HTTP policy for manifests/segments/keys, opaque reference for renewal: a URL that expired is resolved again when its server refuses it |
 | `MediaInfo` | Container, codecs, tracks and quality actually detected; they can be unknown before the probe |
 | `Page<T>` | Items and optional cursor, independent of the site's pagination |
 | `Failure` | Structured code, phase, source/stream, optional HTTP status, diagnostic context without tokens |
 
 An iframe is an input to resolve; it is not handed to the decoder as an HLS
 stream. What the media is comes from the response itself, not from a format
-the provider declares. Missing metadata stays absent: language, quality,
-availability or expiry are not invented.
+the provider declares. Missing metadata stays absent: language, quality or
+availability are not invented.
 
 A provider's internal structure stays in its opaque context. The UI knows
 only these models and the outcomes of the operations.
@@ -201,8 +201,7 @@ the HLS client and the player and changed in both across eight commits, lives
 only in `session`: `live` and `playback` report and do not decide. The fake
 backend of `playback` runs feeder, timeline and reopening in `cargo test`
 on the Mac. `source` is apart from `live`: "source" there meant the stream
-to play, and the contract needs none of the HLS client. The contract tests
-on the runtime follow ([Next steps and open questions](todo.md)).
+to play, and the contract needs none of the HLS client.
 
 ### Desktop client
 
@@ -316,7 +315,7 @@ that authentication is required. The failure of a stream allows trying
 alternatives according to policy, without losing catalogue and
 configuration.
 
-## Verification and implementation order
+## Verification
 
 The [Synthetic lab](local-lab.md) is already available: it generates original
 media and serves catalogue, resolution, session and failure cases.
@@ -324,13 +323,10 @@ Its tests check contracts and FFmpeg decoders, and the
 [player e2e tests](local-lab.md#player-e2e-tests) run Mana's list, sources
 and session against the same servers.
 
-The operational sequence and the completion criteria are kept in
-[Next steps and open questions](todo.md).
-
 The proof of modularity is a concrete change: adding a source with existing
 operations changes its source file and the examples; a new operation
 changes the vocabulary, its checks and its tests; a new file format changes
 the reading.
 None of these cases requires site logic in the screens or in the decoder.
 
-The runtime will be separate from the lab's test servers and clients.
+The runtime is separate from the lab's test servers and clients.

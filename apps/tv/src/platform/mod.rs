@@ -81,7 +81,8 @@ pub fn prepare_environment() {
 }
 
 /// Where playback goes: the TV's Starfish pipeline, loaded on behalf of
-/// the app launched (`APPID`). The desktop has no backend yet.
+/// the app launched (`APPID`). On a computer this app has none: the desktop
+/// app plays there.
 pub fn open_backend() -> OpenBackend {
     #[cfg(webos)]
     {
