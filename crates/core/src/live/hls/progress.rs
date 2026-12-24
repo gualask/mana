@@ -83,11 +83,16 @@ impl Progress {
     /// another variant starts one too, with the same discontinuity number:
     /// its timestamps go on.
     pub(super) fn opening<'a>(&self, segment: &'a Segment) -> (Option<u64>, Option<&'a Url>) {
-        let new_init = segment.init.is_some() && segment.init != self.sent_init;
-        if self.sent_segment && !self.new_section && !segment.discontinuity && !new_init {
+        if self.sent_segment && !self.new_section && !segment.discontinuity && !self.is_init_new(segment) {
             return (None, None);
         }
         (Some(segment.discontinuity_sequence), segment.init.as_ref())
+    }
+
+    /// Whether `segment` needs another initialization section than the one
+    /// sent last.
+    fn is_init_new(&self, segment: &Segment) -> bool {
+        segment.init.is_some() && segment.init != self.sent_init
     }
 
     /// Records `segment` as sent, the last of the `waiting` ones that the
@@ -96,7 +101,7 @@ impl Progress {
         if segment.discontinuity {
             debug!("hls: discontinuity at segment {}", segment.sequence);
         }
-        if segment.init.is_some() && segment.init != self.sent_init {
+        if self.is_init_new(segment) {
             if self.sent_init.is_some() {
                 log!("hls: new initialization section at segment {}", segment.sequence);
             }
