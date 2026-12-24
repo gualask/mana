@@ -228,7 +228,7 @@ fn a_network_swinging_around_what_a_variant_needs_does_not_swing_the_picture() {
             let wrong = wrong_ways_up(&switches);
             let (from_good, from_low): (Vec<_>, Vec<_>) = wrong.iter().partition(|(_, from)| from != "/360.m3u8");
             let late = from_good.iter().filter(|(t, _)| *t >= 300.0).count();
-            let case = format!("{low}-{high} Mbit/s ogni {period} s: {switches:?}");
+            let case = format!("{low}-{high} Mbit/s every {period} s: {switches:?}");
             assert!(from_good.len() <= 4 && late <= 1, "{case}");
             assert!(from_low.len() <= 10, "{case}");
         }

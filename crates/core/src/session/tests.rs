@@ -110,7 +110,7 @@ fn changing_channel_returns_at_once_while_a_request_is_pending() {
     let (open, _) = fake::open();
     let mut session = Session::new(open);
     let pressed = Instant::now();
-    for channel in ["uno", "due", "tre"] {
+    for channel in ["one", "two", "three"] {
         session.play(channel.into(), stream_file(channel, &format!("{address}/{channel}.m3u8")), Settings::default()).unwrap();
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -290,7 +290,7 @@ fn a_channel_s_headers_go_with_every_request_of_its_stream() {
     let mut session = Session::new(open);
     let headers = vec![("User-Agent".into(), "HbbTV/1.6.1".into()), ("Referer".into(), "https://b.invalid/".into())];
     let program = Program::Live(Playable::direct(format!("{address}/master.m3u8").parse().unwrap(), headers));
-    session.play("Canale".into(), program, Settings::default()).unwrap();
+    session.play("Channel".into(), program, Settings::default()).unwrap();
     ended(&session);
     let asked = asked.lock().unwrap();
     let paths: Vec<&str> = asked.iter().map(|a| a.path.as_str()).collect();
@@ -588,7 +588,7 @@ fn a_header_no_request_can_carry_is_left_out_and_the_stream_plays() {
     let headers =
         vec![("User-Agent".into(), "HbbTV/1.6.1".into()), ("Referer".into(), "https://b.invalid/\r\nX-Injected: 1".into())];
     let program = Program::Live(Playable::direct(format!("{address}/master.m3u8").parse().unwrap(), headers));
-    session.play("Canale".into(), program, Settings::default()).unwrap();
+    session.play("Channel".into(), program, Settings::default()).unwrap();
     // The segment arrives: the stream ends on its formats, not on requests
     // the transport refuses.
     let state = ended(&session);

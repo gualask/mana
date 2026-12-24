@@ -185,7 +185,7 @@ mod tests {
         assert_eq!("auto".parse(), Ok(Quality::Auto));
         assert_eq!("720".parse(), Ok(Quality::Lines(720)));
         assert_eq!("576p".parse(), Ok(Quality::Lines(576)));
-        assert!("0".parse::<Quality>().is_err() && "alta".parse::<Quality>().is_err());
+        assert!("0".parse::<Quality>().is_err() && "high".parse::<Quality>().is_err());
         let choice = QualityChoice::default();
         let shared = choice.clone();
         choice.set(Quality::Lines(720));

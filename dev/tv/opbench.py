@@ -38,7 +38,7 @@ def main():
             raise SystemExit('upload failed: ' + upload.stderr.decode(errors='replace'))
     for round_number in range(1, args.rounds + 1):
         for name in BUILDS:
-            print(f'== {name}, giro {round_number}')
+            print(f'== {name}, round {round_number}')
             print(tv.run(f'/tmp/mana-opbench-{name}').stdout.decode(), end='')
     tv.run('rm -f ' + ' '.join(f'/tmp/mana-opbench-{name}' for name in BUILDS))
 

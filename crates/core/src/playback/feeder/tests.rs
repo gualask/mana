@@ -79,7 +79,7 @@ fn a_gap_in_the_audio_is_filled_with_silence() {
         Ok(())
     });
     let silent = fed.audio.len() - 2;
-    assert_eq!(silent, 8, "silenzio tra 21 e 192 ms");
+    assert_eq!(silent, 8, "silence between 21 and 192 ms");
     assert_eq!(fed.audio.first(), Some(&0));
     assert_eq!(fed.audio[1], 21_333_000);
     assert_eq!(fed.audio.last(), Some(&200_000_000));

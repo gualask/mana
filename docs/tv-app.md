@@ -186,7 +186,7 @@ python3 dev/tv/opbench.py                # cost per operation with the build fla
 Live stream from the [synthetic lab](local-lab.md), played on the TV:
 
 ```sh
-python3 -m dev.lab --host IP_DEL_MAC --tls --live  # HTTPS live stream on the local network
+python3 -m dev.lab --host LAN_ADDRESS --tls --live  # HTTPS live stream on the local network
 python3 dev/tv/live.py                    # copies the channels' .stream files and the CA to the TV
 ```
 

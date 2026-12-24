@@ -45,7 +45,7 @@ APP_DIR = f'usr/palm/applications/{APP_ID}'
 TITLE = 'Mana'
 # webOS 6 is the oldest supported: tools/webos/firmware.py checks it and
 # what came after.
-DESCRIPTION = f'{TITLE}, per webOS 6 o successivo'
+DESCRIPTION = f'{TITLE}, for webOS 6 or later'
 VENDOR = 'Mana'
 # Libraries of the firmware the app and FFmpeg may link: glibc's, in every
 # webOS. What the app opens at run time is checked by tools/webos/firmware.py.

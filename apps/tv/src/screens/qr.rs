@@ -78,7 +78,7 @@ mod tests {
                 (start..end).for_each(|c| dark[c as usize] = true);
             }
             let expected: Vec<bool> = (0..qr.0.size()).map(|c| qr.0.get_module(c, row)).collect();
-            assert_eq!(dark, expected, "riga {row}");
+            assert_eq!(dark, expected, "row {row}");
         }
     }
 }

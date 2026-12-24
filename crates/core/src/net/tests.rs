@@ -56,7 +56,7 @@ fn answers_are_asked_compressed_and_unpacked() {
         accepts_gzip
     });
     assert_eq!(Client::new().unwrap().get(&url, 1024).unwrap(), PLAYLIST);
-    assert!(server.join().unwrap(), "la richiesta non accetta gzip");
+    assert!(server.join().unwrap(), "the request does not accept gzip");
 }
 
 /// Answers every request on a local port with `body`, recording the
@@ -100,8 +100,8 @@ fn credentials_go_only_to_the_origins_the_source_names() {
     let headers = vec![
         ("User-Agent".to_string(), "VLC/3.0".to_string()),
         ("Referer".to_string(), "https://lab.invalid/".to_string()),
-        ("Cookie".to_string(), "session=finta".to_string()),
-        ("authorization".to_string(), "Bearer finto".to_string()),
+        ("Cookie".to_string(), "session=fake".to_string()),
+        ("authorization".to_string(), "Bearer fake".to_string()),
     ];
     let client = Client::for_source(headers, std::slice::from_ref(&named), None).unwrap();
     client.get(&named.join("/playlist.m3u8").unwrap(), 10).unwrap();
@@ -109,7 +109,7 @@ fn credentials_go_only_to_the_origins_the_source_names() {
     let has = |requests: &Arc<std::sync::Mutex<Vec<Vec<String>>>>, prefix: &str| {
         requests.lock().unwrap()[0].iter().any(|h| h.starts_with(prefix))
     };
-    for prefix in ["user-agent: vlc/3.0", "referer:", "cookie: session=finta", "authorization: bearer finto"] {
+    for prefix in ["user-agent: vlc/3.0", "referer:", "cookie: session=fake", "authorization: bearer fake"] {
         assert!(has(&at_named, prefix), "{prefix}");
     }
     assert!(has(&at_other, "user-agent: vlc/3.0") && has(&at_other, "referer:"));
@@ -167,7 +167,7 @@ fn redirects_are_followed_as_browsers_do_and_without_credentials() {
         _ => (200, ""),
     });
     let at = |path: &str| url.join(path).unwrap();
-    let secret = |name: &str| vec![(name.to_string(), "finto".to_string())];
+    let secret = |name: &str| vec![(name.to_string(), "fake".to_string())];
     let client = Client::for_source(secret("Cookie"), std::slice::from_ref(&url), None).unwrap();
     let (served, body) = client.get_with_final_url(&at("/live"), 10).unwrap();
     assert_eq!((served, body.as_slice()), (at("/token=a%20b/caff%C3%A8.m3u8?q={x}|y"), b"body".as_slice()));

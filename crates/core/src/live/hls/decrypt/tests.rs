@@ -50,7 +50,7 @@ fn assume_from_environment() {
         unsafe { assume_aes_instructions() };
         return;
     }
-    eprintln!("provata solo la decifratura software");
+    eprintln!("only the decryption in software is tried");
 }
 
 #[test]
@@ -62,9 +62,9 @@ fn agrees_with_the_aes_crate_on_any_number_of_blocks() {
         let data = noise(blocks as u32 + 200, blocks * BLOCK);
         let (mut ours, mut theirs) = (data.clone(), data.clone());
         let (ours_result, theirs_result) = (decrypt(&key, &iv, &mut ours), software(&key, &iv, &mut theirs));
-        assert_eq!(ours_result.is_ok(), theirs_result.is_ok(), "{blocks} blocchi");
+        assert_eq!(ours_result.is_ok(), theirs_result.is_ok(), "{blocks} blocks");
         if ours_result.is_ok() {
-            assert_eq!(ours, theirs, "{blocks} blocchi");
+            assert_eq!(ours, theirs, "{blocks} blocks");
         }
     }
     // Valid padding of every length, through encryption with the crate.

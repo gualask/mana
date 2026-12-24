@@ -265,7 +265,7 @@ fn a_list_with_the_italian_keys_is_refused_naming_the_english_ones() {
 
 #[test]
 fn sections_of_the_wrong_kind_are_skipped() {
-    let list = parse("channels = \"tutti\"\ninclude = [1]\n", device).unwrap();
+    let list = parse("channels = \"all\"\ninclude = [1]\n", device).unwrap();
     assert!(list.entries.is_empty());
     assert_eq!(list.skipped, ["`channels` is not a list of tables", "an entry of `include` is not a table"]);
 }

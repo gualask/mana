@@ -32,7 +32,7 @@ fn bench(name: &str, count: u32, mut operation: impl FnMut(u32) -> u64) {
         sum = sum.wrapping_add(operation(i));
     }
     let nanoseconds = started.elapsed().as_nanos() as f64 / f64::from(count);
-    println!("{name:<28} {nanoseconds:7.1} ns  (somma {})", sum % 10);
+    println!("{name:<28} {nanoseconds:7.1} ns  (sum {})", sum % 10);
 }
 
 fn main() {
@@ -40,13 +40,13 @@ fn main() {
     let durations: Vec<String> = (0..1024).map(|i| format!("{}.{:03}", 2 + i % 7, i % 1000)).collect();
     let divisors: Vec<u32> = (0..1024).map(|i| 3 + i % 61).collect();
     let at = |i: u32| (i & 1023) as usize;
-    bench("controllo (f32 mul+add)", 20_000_000, |i| (black_box(floats[at(i)]) * 1.5 + 0.5) as u64);
+    bench("control (f32 mul+add)", 20_000_000, |i| (black_box(floats[at(i)]) * 1.5 + 0.5) as u64);
     bench("f32::round", 20_000_000, |i| black_box(floats[at(i)]).round() as u64);
     bench("f64::from_str (EXTINF)", 2_000_000, |i| black_box(&durations[at(i)]).parse::<f64>().unwrap() as u64);
     bench("u32 / u32", 20_000_000, |i| u64::from(black_box(i.wrapping_mul(2_654_435_761)) / black_box(divisors[at(i)])));
-    println!("istruzioni AES: {}", if use_aes_instructions() { "sì" } else { "no" });
-    decryption("AES-128-CBC, crate aes", decrypt::software);
-    decryption("AES-128-CBC, come l'app", decrypt::decrypt);
+    println!("AES instructions: {}", if use_aes_instructions() { "yes" } else { "no" });
+    decryption("AES-128-CBC, aes crate", decrypt::software);
+    decryption("AES-128-CBC, as the app", decrypt::decrypt);
 }
 
 /// As the app's platform layer: the AES instructions when the CPU has them.
