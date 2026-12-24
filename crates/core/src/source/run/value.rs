@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::Value as Json;
+use url::Url;
 
 use super::Resolved;
 use crate::net::Answer;
@@ -104,6 +105,11 @@ impl Value {
     }
 }
 
+/// The URL a source gives as `text`.
+pub(super) fn url(text: &str) -> Result<Url, String> {
+    Url::parse(text).map_err(|e| format!("not a URL: {e}"))
+}
+
 /// What a template can read: the flow's inputs, the steps run so far and,
 /// inside `list.map`, the entry.
 pub(super) struct Scope<'a> {
@@ -139,6 +145,10 @@ impl Scope<'_> {
 
     pub fn text(&self, template: &Template) -> Result<String, String> {
         self.fill(template)?.text()
+    }
+
+    pub fn url(&self, template: &Template) -> Result<Url, String> {
+        url(&self.text(template)?)
     }
 
     fn resolve(&self, reference: &Reference) -> Result<Value, String> {

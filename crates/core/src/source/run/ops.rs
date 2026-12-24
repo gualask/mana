@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use base64::Engine as _;
-use url::Url;
 
 mod cipher;
 mod formats;
@@ -28,7 +27,7 @@ pub(super) fn run(
     let changed = |detail: String| Failure::changed(at, detail);
     match operation {
         Operation::Http { url, method, query, body, headers } => {
-            let mut url = Url::parse(&scope.text(url).map_err(changed)?).map_err(|e| changed(format!("not a URL: {e}")))?;
+            let mut url = scope.url(url).map_err(changed)?;
             for (name, template) in query {
                 let value = scope.text(template).map_err(changed)?;
                 url.query_pairs_mut().append_pair(name, &value);
@@ -48,7 +47,7 @@ pub(super) fn run(
             engine.call(at, recipe, given.map_err(changed)?)
         }
         Operation::Stream { url, headers } => {
-            let url = Url::parse(&scope.text(url).map_err(changed)?).map_err(|e| changed(format!("not a URL: {e}")))?;
+            let url = scope.url(url).map_err(changed)?;
             let headers = engine.headers(headers.as_ref(), &scope).map_err(changed)?;
             Ok(Value::Stream(Resolved { url, headers }))
         }
@@ -67,7 +66,7 @@ fn pure(operation: &Operation, scope: &Scope) -> Result<Value, String> {
         Operation::HtmlAttr { from, selector, attribute, base, all } => {
             let mut found = html_attributes(&scope.text(from)?, selector, attribute, !all)?;
             if let Some(base) = base {
-                let base = Url::parse(&scope.text(base)?).map_err(|e| format!("base not a URL: {e}"))?;
+                let base = scope.url(base).map_err(|e| format!("base {e}"))?;
                 found = found.into_iter().map(|v| base.join(&v).map(String::from).unwrap_or(v)).collect();
             }
             if *all {
@@ -83,19 +82,19 @@ fn pure(operation: &Operation, scope: &Scope) -> Result<Value, String> {
         Operation::Record { fields } => Value::Record(record(fields, scope)?),
         Operation::Date { from, format, zone } => Value::Text(date(&scope.text(from)?, format, zone)?),
         Operation::UrlParam { from, name } => {
-            let url = Url::parse(&scope.text(from)?).map_err(|e| format!("not a URL: {e}"))?;
+            let url = scope.url(from)?;
             let found = url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
             Value::Text(found.ok_or_else(|| format!("no parameter `{name}`"))?)
         }
         Operation::UrlQueryAfter { from, name } => {
-            let url = Url::parse(&scope.text(from)?).map_err(|e| format!("not a URL: {e}"))?;
+            let url = scope.url(from)?;
             let query = url.query().unwrap_or("");
             let start = format!("{name}=");
             let at = if query.starts_with(&start) { Some(0) } else { query.find(&format!("&{start}")).map(|n| n + 1) };
             Value::Text(at.map(|n| query[n + start.len()..].to_string()).ok_or_else(|| format!("no parameter `{name}`"))?)
         }
         Operation::UrlSet { from, name, value } => {
-            let mut url = Url::parse(&scope.text(from)?).map_err(|e| format!("not a URL: {e}"))?;
+            let mut url = scope.url(from)?;
             let others: Vec<(String, String)> = url.query_pairs().filter(|(k, _)| k != name).map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
             url.query_pairs_mut().clear().extend_pairs(others).append_pair(name, &scope.text(value)?);
             Value::Text(url.into())

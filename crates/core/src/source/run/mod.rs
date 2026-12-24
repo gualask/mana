@@ -170,7 +170,7 @@ impl<'a> Engine<'a> {
     fn direct(&mut self, candidate: &Candidate, headers: Option<&Headers>) -> Result<Resolved, Failure> {
         let at = "resolve.routes";
         let url = candidate.fields.get("url").ok_or_else(|| Failure::changed(at, "candidate without `url`".into()))?;
-        let url = Url::parse(url).map_err(|e| Failure::changed(at, format!("not a URL: {e}")))?;
+        let url = value::url(url).map_err(|detail| Failure::changed(at, detail))?;
         let inputs = BTreeMap::new();
         let steps = BTreeMap::new();
         let scope = Scope { inputs: &inputs, steps: &steps, entry: None };
@@ -254,8 +254,8 @@ pub fn segment(source: &Source, device: &str, url: &Url) -> Result<Url, Failure>
     let flow = source.segment.as_ref().ok_or_else(|| Failure::changed(at, "no `segment` flow".into()))?;
     let mut engine = Engine::with(source, device, None, Box::new(|| false));
     let inputs = BTreeMap::from([("url".to_string(), Value::Text(url.to_string()))]);
-    let text = engine.flow_value(at, flow, inputs)?.text().map_err(|detail| Failure::changed(at, detail))?;
-    Url::parse(text.trim()).map_err(|e| Failure::changed(at, format!("not a URL: {e}")))
+    let text = engine.flow_value(at, flow, inputs)?.text();
+    text.and_then(|text| value::url(&text)).map_err(|detail| Failure::changed(at, detail))
 }
 
 /// An entry as text fields, with the `required` ones.
