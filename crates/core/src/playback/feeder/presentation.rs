@@ -52,16 +52,17 @@ impl Feeder<'_> {
         }
     }
 
-    /// Where the decoder's clock is on the timeline (µs): at the displayed
-    /// frame, or, when that is the last it was handed, as far past it as
-    /// the time since. The clock runs on through a hole in the stream, a
-    /// segment skipped, while the frame stays: waiting for the frame to
-    /// move would hold back the very data that moves it.
+    /// Where the decoder's clock is on the timeline (µs): past the displayed
+    /// position by the time since it changed. The clock runs on through a
+    /// hole in the stream, a segment skipped, while the position stays:
+    /// waiting for it to move would hold back the very data that moves it.
+    /// That it stays short of the last frame handed over means nothing: the
+    /// decoder holds back the pictures it may have to reorder, and the TV
+    /// tells its position five times a second.
     pub(super) fn playing_at(&mut self) -> Option<i64> {
         let position = self.displayed()?;
-        let since = self.presented.map_or(Duration::ZERO, |(_, changed)| changed.elapsed());
-        let runs_on = self.paused.is_none() && position >= self.video_handed_us;
-        Some(if runs_on { position + since.as_micros() as i64 } else { position })
+        let since = self.presented.filter(|_| self.paused.is_none()).map_or(Duration::ZERO, |(_, changed)| changed.elapsed());
+        Some(position + since.as_micros() as i64)
     }
 
     /// Displayed position on the timeline (µs), tracking stalls.

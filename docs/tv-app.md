@@ -237,11 +237,12 @@ arrived yet. At every channel change the Starfish object is destroyed after
 unloading: one left alive holds on to the decoder, and after two channels
 the B1 refuses loading (error 601).
 
-Data goes to the TV at most 1.5 s ahead of the frame it is showing,
-regulated on the presented position and not on a clock of its own, except
-across a hole in the stream: past the last frame the TV has, the position
-stays while its clock runs on, so the time since then counts too. The demuxer reads on its own thread: when data is missing the pipeline pauses
-with less than 0.5 s ahead and restarts when it again has the full lead. Left
+Data goes to the TV at most 1.5 s ahead of what it is playing, regulated on
+the presented position and not on a clock of its own. The TV tells a position
+five times a second, and none across a hole in the stream, while its clock
+runs on: the time since the last one counts too. The demuxer reads on its own
+thread: when data is missing the pipeline pauses with less than 0.5 s ahead
+and restarts when it again has the full lead. Left
 running, Starfish advances its clock even with nothing to play and then runs
 at about 2× to catch up, out of sync. A jump in the timestamps or the move to
 a new discontinuity realigns the timeline: the first stream that crosses it

@@ -114,24 +114,30 @@ fn a_hole_longer_than_the_lead_is_played_through() {
     let started = Instant::now();
     let fed = run(|feeder, _| {
         assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        // As the TV, it tells a position short of what it was handed.
+        assert!(feeder.backend.pause());
+        assert!(feeder.feed_video(b"au", 0, Some(40_000), Some(40_000), None)?);
         // A segment is missing: only what comes after it moves the position.
         assert!(feeder.feed_video(b"au", 0, Some(HOLE_US), Some(HOLE_US), None)?);
         Ok(())
     });
-    assert_eq!(fed.video, [0, HOLE_US * 1000]);
+    assert_eq!(fed.video, [0, 40_000_000, HOLE_US * 1000]);
     // In real time: handed once the clock is within the lead of it.
     let took = started.elapsed();
     assert!(took >= Duration::from_millis(300) && took < Duration::from_secs(3), "{took:?}");
 }
 
 #[test]
-fn a_decoder_that_does_not_show_what_it_has_gets_no_more_than_the_lead() {
+fn a_decoder_showing_nothing_new_is_frozen_also_when_data_comes_in_real_time() {
     run(|feeder, _| {
         assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
         assert!(feeder.backend.pause());
-        assert!(feeder.feed_video(b"au", 0, Some(40_000), Some(40_000), None)?);
-        std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(feeder.playing_at(), Some(0));
+        // The data comes no faster than its clock would run: none waits.
+        let ago = |past: Duration| Some((0, Instant::now() - past));
+        feeder.presented = ago(FROZEN_AFTER - Duration::from_secs(1));
+        assert!(feeder.feed_video(b"au", 0, Some(14_000_000), Some(14_000_000), None)?);
+        feeder.presented = ago(FROZEN_AFTER + Duration::from_secs(1));
+        assert!(matches!(feeder.feed_video(b"au", 0, Some(16_000_000), Some(16_000_000), None), Err(Error::DecoderFrozen(_))));
         Ok(())
     });
 }

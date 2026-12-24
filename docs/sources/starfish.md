@@ -16,6 +16,10 @@ the cost of feeding it is in [Performance](performance.md#feeding-data-to-starfi
   the video and a subtitle cue every 200 ms
   ([RESEARCH.md §12](https://github.com/Native-Webos/vplayer/blob/9db4f7f39b4164f97790357dfd6502e55413b113/docs/RESEARCH.md#12-subtitles-on-the-hardware-path-oled65c1ptb-webos-653-2026-11-24-dev)),
   secondary.
+- On the B1 the event comes five times a second, not once per frame:
+  4.9–5.0 with video at 24, 25 and 50 fps (24 December). The last position
+  told is so up to 200 ms behind the frame on screen, and more behind the
+  last frame handed over.
 
 ## HDR10, HLG and Dolby Vision
 

@@ -1,9 +1,10 @@
-//! Feeds packets to the decoder at most a fixed lead ahead of the frame it
-//! is displaying. Pacing on the displayed position rather than on our own
-//! clock absorbs any clock rate difference; our own only carries it over a
-//! hole in the stream, where no frame moves it. While data is missing the
-//! decoder is paused before it runs dry: left playing, its clock runs on
-//! through the gap and it then races through the data that comes after.
+//! Feeds packets to the decoder at most a fixed lead ahead of what it is
+//! playing. Pacing on the displayed position rather than on our own clock
+//! absorbs any clock rate difference; our own only carries it from one
+//! position the decoder tells to the next, also over a hole in the stream.
+//! While data is missing the decoder is paused before it runs dry: left
+//! playing, its clock runs on through the gap and it then races through the
+//! data that comes after.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,13 +21,13 @@ mod presentation;
 
 pub use opening::{Ended, play};
 
-/// How far ahead of the displayed frame data is fed, in µs.
+/// How far ahead of the decoder's clock data is fed, in µs.
 const LEAD_US: i64 = 1_500_000;
 const RETRY_SLEEP: Duration = Duration::from_millis(5);
 const MAX_WAIT_SLICE: Duration = Duration::from_millis(20);
 /// A decoder that refuses data for this long is treated as stuck.
 const STUCK_AFTER: Duration = Duration::from_secs(3);
-/// Displayed position unchanged this long, while data waits, means the
+/// Displayed position unchanged this long, while data comes, means the
 /// decoder is stuck.
 const FROZEN_AFTER: Duration = Duration::from_secs(15);
 /// At the end of a file, how long to let queued data play out.
@@ -197,7 +198,7 @@ impl<'a> Feeder<'a> {
         self.timeline.place(track, source_us, section).us
     }
 
-    /// Waits for room ahead of the displayed frame, then hands the data to
+    /// Waits for room ahead of the decoder's clock, then hands the data to
     /// the decoder, retrying while its buffer is full.
     fn push(
         &mut self,
@@ -237,15 +238,17 @@ impl<'a> Feeder<'a> {
                 return Ok(false);
             }
             let position = self.playing_at().unwrap_or_else(|| started.elapsed().as_micros() as i64);
+            // Asked first: the clock of a frozen decoder is taken to run on,
+            // and data that comes in real time would never wait.
+            if self.paused.is_none() && self.presented.is_some_and(|(_, changed)| changed.elapsed() > FROZEN_AFTER) {
+                return Err(Error::DecoderFrozen(FROZEN_AFTER));
+            }
             if schedule <= position + lead {
                 return Ok(true);
             }
             if self.paused.is_some() {
                 self.resume()?;
                 continue;
-            }
-            if self.presented.is_some_and(|(_, changed)| changed.elapsed() > FROZEN_AFTER) {
-                return Err(Error::DecoderFrozen(FROZEN_AFTER));
             }
             std::thread::sleep(MAX_WAIT_SLICE);
         }

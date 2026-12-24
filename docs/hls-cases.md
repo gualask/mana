@@ -77,7 +77,7 @@ Abbreviations: **H** = hls.js `src/`, **M** = Media3
 | Outside the window | M `BehindLiveWindowException`; H `synchronizeToLiveEdge` | To add, medium: playback jumps to the first segment of the window, not to the edge |
 | Growing delay from the live edge | H `latency-controller.ts`; M `DefaultLivePlaybackSpeedControl` (not read) | To add, medium: reopen from the edge beyond a threshold |
 | Stalled playback | H `gap-controller.ts` | Handled: after 15 s the stream reopens, at most 6 times in 5 minutes |
-| A hole in the timestamps (a segment skipped) | H `gap-controller.ts` `_trySkipBufferHole` (jumps to the data after it) | Handled: up to 3 s it plays through in real time, on the last picture and with silence, and the delay from the live edge stays; longer, the timeline closes it. Before 22 December one between 1.5 and 3 s held the feeding back until the 15 s above |
+| A hole in the timestamps (a segment skipped) | H `gap-controller.ts` `_trySkipBufferHole` (jumps to the data after it) | Handled: up to 3 s it plays through in real time, on the last picture and with silence, and the delay from the live edge stays; longer, the timeline closes it. Before 24 December one between 1.5 and 3 s held the feeding back until the 15 s above |
 | Network outage or slow network | — | Handled: the pipeline pauses before it runs out of data, and after more than 10 s without data the stream reopens from the edge ([playback](tv-app.md#how-playback-works)); after 30 s without a new picture the viewing ends |
 
 ## Variant selection
