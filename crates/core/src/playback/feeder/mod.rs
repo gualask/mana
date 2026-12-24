@@ -109,37 +109,34 @@ impl<'a> Feeder<'a> {
         Ok(feeder)
     }
 
-    /// Feeds one access unit with its source timestamps, then, with an
-    /// audio PTS offset in `silence`, the silence missing up to it. Access
-    /// units arrive in decode order: paced on DTS, stamped with PTS; one
-    /// without either is skipped. Returns false when playback must stop.
+    /// Feeds one access unit with its source timestamps, then, with
+    /// `silence`, the silence missing up to it. Access units arrive in
+    /// decode order: paced on DTS, stamped with PTS; one without either is
+    /// skipped. Returns false when playback must stop.
     fn feed_video(
         &mut self,
         data: &[u8],
         section: u64,
         dts: Option<i64>,
         pts: Option<i64>,
-        silence: Option<i64>,
+        silence: bool,
     ) -> Result<bool, Error> {
         let Some(schedule) = dts.or(pts) else { return Ok(true) };
         let schedule = self.place(Track::Video, schedule, section).max(0);
-        let pts_ns = pts.map_or(schedule, |pts| self.place(Track::Video, pts, section)).max(0) * 1000;
+        let pts_us = pts.map_or(schedule, |pts| self.place(Track::Video, pts, section));
         self.timeline.reach(schedule);
-        if !self.push(Track::Video, schedule, pts_ns, |b, ns| b.feed_video(data, ns))? {
+        if !self.push(Track::Video, schedule, pts_us, |b, ns| b.feed_video(data, ns))? {
             return Ok(false);
         }
-        self.video_handed_us = self.video_handed_us.max(pts_ns / 1000);
-        match silence {
-            Some(pts_offset) => self.fill_silence(self.timeline.reached(), pts_offset),
-            None => Ok(true),
-        }
+        self.video_handed_us = self.video_handed_us.max(pts_us);
+        if silence { self.fill_silence(self.timeline.reached()) } else { Ok(true) }
     }
 
     /// Feeds one ADTS (or other) audio frame, after silence for any gap
     /// before it, also from the start of the video: the decoder beeps when
     /// its audio runs out. A frame of a time already fed, or from before that
     /// start, is dropped: it would sound late, and hold back what follows.
-    fn feed_audio(&mut self, data: &[u8], section: u64, source_us: i64, pts_offset: i64) -> Result<bool, Error> {
+    fn feed_audio(&mut self, data: &[u8], section: u64, source_us: i64) -> Result<bool, Error> {
         let at = self.place(Track::Audio, source_us, section);
         if !self.silence.as_ref().is_some_and(|s| s.matches(data)) {
             self.silence = Silence::matching(data);
@@ -148,15 +145,14 @@ impl<'a> Feeder<'a> {
         if at < self.audio_end_us && ends <= self.audio_end_us {
             return Ok(true);
         }
-        if !self.fill_silence(at, pts_offset)? {
+        if !self.fill_silence(at)? {
             return Ok(false);
         }
         if let Some(since) = self.silent_since_us.take() {
             debug!("audio back after {} ms of silence", (at - since) / 1000);
         }
         self.timeline.reach(at);
-        let pts_ns = (at + pts_offset).max(0) * 1000;
-        if !self.push(Track::Audio, at, pts_ns, |b, ns| b.feed_audio(data, ns))? {
+        if !self.push(Track::Audio, at, at, |b, ns| b.feed_audio(data, ns))? {
             return Ok(false);
         }
         self.audio_end_us = ends;
@@ -165,7 +161,7 @@ impl<'a> Feeder<'a> {
 
     /// Feeds silent frames from the end of the audio fed so far up to
     /// `until_us`, when more than a few frames are missing.
-    fn fill_silence(&mut self, until_us: i64, pts_offset: i64) -> Result<bool, Error> {
+    fn fill_silence(&mut self, until_us: i64) -> Result<bool, Error> {
         let Some(silence) = self.silence.as_ref() else { return Ok(true) };
         let (frame, step, mut at) = (silence.frame().to_vec(), silence.duration_us(), self.audio_end_us);
         if until_us - at <= MAX_AUDIO_GAP_FRAMES * step {
@@ -176,7 +172,7 @@ impl<'a> Feeder<'a> {
             self.silent_since_us = Some(at);
         }
         while at + step <= until_us {
-            if !self.push(Track::Audio, at, (at + pts_offset).max(0) * 1000, |b, ns| b.feed_audio(&frame, ns))? {
+            if !self.push(Track::Audio, at, at, |b, ns| b.feed_audio(&frame, ns))? {
                 return Ok(false);
             }
             at += step;
@@ -215,12 +211,13 @@ impl<'a> Feeder<'a> {
     }
 
     /// Waits for room ahead of the decoder's clock, then hands the data to
-    /// the decoder, retrying while its buffer is full.
+    /// the decoder, to present at `pts_us` on the timeline, retrying while
+    /// its buffer is full.
     fn push(
         &mut self,
         track: Track,
         schedule: i64,
-        pts_ns: i64,
+        pts_us: i64,
         play: impl Fn(&mut dyn Backend, i64) -> Result<bool, BackendError>,
     ) -> Result<bool, Error> {
         if std::mem::take(&mut self.ran_dry) {
@@ -229,7 +226,7 @@ impl<'a> Feeder<'a> {
         if !self.wait_for_room(track, schedule)? {
             return Ok(false);
         }
-        let refused_since = Instant::now();
+        let (pts_ns, refused_since) = (pts_us.max(0) * 1000, Instant::now());
         while !play(self.backend.as_mut(), pts_ns)? {
             if self.stop.load(Ordering::Relaxed) {
                 return Ok(false);

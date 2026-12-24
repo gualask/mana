@@ -16,9 +16,6 @@ use crate::playback::{Error, OpenBackend, Phase, Stats};
 /// live edge, as a TV tunes in again after losing the signal, rather than
 /// going on as far behind the live edge as the gap lasted.
 const RETUNE_AFTER: Duration = Duration::from_secs(10);
-/// Added to the audio's presentation times only, to correct lip sync, in
-/// µs.
-const AUDIO_OFFSET_US: i64 = 0;
 
 /// How playing one opening of a source ended.
 pub enum Ended {
@@ -116,12 +113,10 @@ impl<'a> Playing<'a> {
         match packet {
             Packet::Video { data, pts_us, dts_us, section, .. } => {
                 // The decoder has an audio track: keep it fed alongside the video.
-                let silence = (audio && self.without_audio).then_some(AUDIO_OFFSET_US);
+                let silence = audio && self.without_audio;
                 self.feeder.feed_video(&data, section, dts_us, pts_us, silence)
             }
-            Packet::Audio { data, pts_us: Some(pts), section } if audio => {
-                self.feeder.feed_audio(&data, section, pts, AUDIO_OFFSET_US)
-            }
+            Packet::Audio { data, pts_us: Some(pts), section } if audio => self.feeder.feed_audio(&data, section, pts),
             Packet::Audio { .. } => Ok(true),
             Packet::Eof => {
                 self.feeder.set_phase(Phase::Draining);
