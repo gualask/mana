@@ -17,8 +17,8 @@ use mana_core::playback::ffmpeg::decoder::Decoder;
 use super::clock::Clock;
 
 /// Audio queued beyond this many seconds is refused until the output takes
-/// it: the feeder keeps 1.5 s ahead.
-const MAX_QUEUED_S: u32 = 3;
+/// it: past the 11.5 s the feeder goes ahead at most.
+const MAX_QUEUED_S: u32 = 12;
 /// The volume's steps, in percent.
 const VOLUME_STEP: i32 = 10;
 

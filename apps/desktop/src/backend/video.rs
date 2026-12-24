@@ -18,9 +18,9 @@ use super::clock::{Clock, nanos};
 use super::pictures::Pictures;
 use super::screen::Screen;
 
-/// Access units queued before the feeder must retry: some seconds at 50 fps,
-/// beyond the feeder's lead of 1.5 s.
-const QUEUE: usize = 256;
+/// Access units queued before the feeder must retry: 12 s at 60 fps, past
+/// the 11.5 s the feeder goes ahead at most.
+const QUEUE: usize = 720;
 /// A picture this late is dropped.
 const LATE: Duration = Duration::from_millis(100);
 /// Waits are cut in slices this long, to notice a stop.

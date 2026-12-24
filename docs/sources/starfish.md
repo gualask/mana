@@ -21,6 +21,12 @@ the cost of feeding it is in [Performance](performance.md#feeding-data-to-starfi
   told is so up to 200 ms behind the frame on screen, and more behind the
   last frame handed over.
 
+## Data ahead of the clock
+
+- On the B1 the pipeline took 25 s of a stream ahead of its clock, 7 MB of
+  video and 0.4 MB of audio, without answering `BufferFull` (24 December).
+  Audio and video can go in seconds apart, each stamped with its time.
+
 ## HDR10, HLG and Dolby Vision
 
 Mana does not declare HDR or Dolby Vision to Starfish

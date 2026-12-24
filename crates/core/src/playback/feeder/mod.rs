@@ -21,8 +21,13 @@ mod presentation;
 
 pub use opening::{Ended, play};
 
-/// How far ahead of the decoder's clock data is fed, in µs.
+/// How far ahead of the decoder's clock data is fed, in µs: both tracks
+/// have it, whatever their order in the stream.
 const LEAD_US: i64 = 1_500_000;
+/// How far past the lead one track goes, in µs, while the other's data for
+/// the same time comes later in the stream: as long as MPEG-TS lets HEVC
+/// data wait for its decoding.
+const MAX_SKEW_US: i64 = 10_000_000;
 const RETRY_SLEEP: Duration = Duration::from_millis(5);
 const MAX_WAIT_SLICE: Duration = Duration::from_millis(20);
 /// A decoder that refuses data for this long is treated as stuck.
@@ -50,10 +55,13 @@ struct Feeder<'a> {
     clocks: [Unwrap; 2],
     timeline: Timeline,
     last_report: Instant,
+    /// Whether the decoder has an audio track to feed.
+    audio: bool,
     /// A silent frame in the format of the stream's audio.
     silence: Option<Silence>,
-    /// Timeline position where the audio fed so far ends.
-    audio_end_us: Option<i64>,
+    /// Timeline position where the audio fed so far ends: its start, before
+    /// any.
+    audio_end_us: i64,
     /// The latest presentation time of the video handed to the decoder
     /// (µs), on the scale of the displayed position, the last frame's: the
     /// pictures ahead of the displayed one end there, and so does a file.
@@ -88,8 +96,9 @@ impl<'a> Feeder<'a> {
             clocks: Default::default(),
             timeline: Timeline::default(),
             last_report: Instant::now(),
+            audio: formats.audio.is_some(),
             silence: None,
-            audio_end_us: None,
+            audio_end_us: 0,
             video_handed_us: 0,
             silent_since_us: None,
             last_push: None,
@@ -113,10 +122,10 @@ impl<'a> Feeder<'a> {
         silence: Option<i64>,
     ) -> Result<bool, Error> {
         let Some(schedule) = dts.or(pts) else { return Ok(true) };
-        let schedule = self.place(Track::Video, schedule, section);
+        let schedule = self.place(Track::Video, schedule, section).max(0);
         let pts_ns = pts.map_or(schedule, |pts| self.place(Track::Video, pts, section)).max(0) * 1000;
         self.timeline.reach(schedule);
-        if !self.push(schedule, pts_ns, |b, ns| b.feed_video(data, ns))? {
+        if !self.push(Track::Video, schedule, pts_ns, |b, ns| b.feed_video(data, ns))? {
             return Ok(false);
         }
         self.video_handed_us = self.video_handed_us.max(pts_ns / 1000);
@@ -127,11 +136,17 @@ impl<'a> Feeder<'a> {
     }
 
     /// Feeds one ADTS (or other) audio frame, after silence for any gap
-    /// before it: the decoder beeps when its audio runs out.
+    /// before it, also from the start of the video: the decoder beeps when
+    /// its audio runs out. A frame of a time already fed, or from before that
+    /// start, is dropped: it would sound late, and hold back what follows.
     fn feed_audio(&mut self, data: &[u8], section: u64, source_us: i64, pts_offset: i64) -> Result<bool, Error> {
         let at = self.place(Track::Audio, source_us, section);
         if !self.silence.as_ref().is_some_and(|s| s.matches(data)) {
             self.silence = Silence::matching(data);
+        }
+        let ends = at + self.silence.as_ref().map_or(0, Silence::duration_us);
+        if at < self.audio_end_us && ends <= self.audio_end_us {
+            return Ok(true);
         }
         if !self.fill_silence(at, pts_offset)? {
             return Ok(false);
@@ -141,31 +156,31 @@ impl<'a> Feeder<'a> {
         }
         self.timeline.reach(at);
         let pts_ns = (at + pts_offset).max(0) * 1000;
-        if !self.push(at, pts_ns, |b, ns| b.feed_audio(data, ns))? {
+        if !self.push(Track::Audio, at, pts_ns, |b, ns| b.feed_audio(data, ns))? {
             return Ok(false);
         }
-        self.audio_end_us = Some(at + self.silence.as_ref().map_or(0, Silence::duration_us));
+        self.audio_end_us = ends;
         Ok(true)
     }
 
     /// Feeds silent frames from the end of the audio fed so far up to
     /// `until_us`, when more than a few frames are missing.
     fn fill_silence(&mut self, until_us: i64, pts_offset: i64) -> Result<bool, Error> {
-        let (Some(silence), Some(mut at)) = (self.silence.as_ref(), self.audio_end_us) else { return Ok(true) };
-        let (frame, step) = (silence.frame().to_vec(), silence.duration_us());
+        let Some(silence) = self.silence.as_ref() else { return Ok(true) };
+        let (frame, step, mut at) = (silence.frame().to_vec(), silence.duration_us(), self.audio_end_us);
         if until_us - at <= MAX_AUDIO_GAP_FRAMES * step {
             return Ok(true);
         }
         if self.silent_since_us.is_none() {
-            debug!("audio missing for {} ms: silence in its place", at / 1000);
+            debug!("audio missing from {} ms on: silence in its place", at / 1000);
             self.silent_since_us = Some(at);
         }
         while at + step <= until_us {
-            if !self.push(at, (at + pts_offset).max(0) * 1000, |b, ns| b.feed_audio(&frame, ns))? {
+            if !self.push(Track::Audio, at, (at + pts_offset).max(0) * 1000, |b, ns| b.feed_audio(&frame, ns))? {
                 return Ok(false);
             }
             at += step;
-            self.audio_end_us = Some(at);
+            self.audio_end_us = at;
         }
         Ok(true)
     }
@@ -192,7 +207,8 @@ impl<'a> Feeder<'a> {
         self.displayed().is_some_and(|us| us >= self.video_handed_us)
     }
 
-    /// Places a source timestamp on the timeline, unwrapped.
+    /// Places a source timestamp on the timeline, unwrapped: negative before
+    /// its start, the first packet's time.
     fn place(&mut self, track: Track, source_us: i64, section: u64) -> i64 {
         let source_us = self.clocks[track as usize].apply(source_us);
         self.timeline.place(track, source_us, section).us
@@ -202,6 +218,7 @@ impl<'a> Feeder<'a> {
     /// the decoder, retrying while its buffer is full.
     fn push(
         &mut self,
+        track: Track,
         schedule: i64,
         pts_ns: i64,
         play: impl Fn(&mut dyn Backend, i64) -> Result<bool, BackendError>,
@@ -209,7 +226,7 @@ impl<'a> Feeder<'a> {
         if std::mem::take(&mut self.ran_dry) {
             self.restart_frozen_timer();
         }
-        if !self.wait_for_room(schedule)? {
+        if !self.wait_for_room(track, schedule)? {
             return Ok(false);
         }
         let refused_since = Instant::now();
@@ -229,9 +246,10 @@ impl<'a> Feeder<'a> {
 
     /// Sleeps until `schedule` is at most the lead ahead of the decoder's
     /// clock, or of the wall clock before the first frame is displayed. A
-    /// decoder paused for lack of data resumes once it has the lead.
-    fn wait_for_room(&mut self, schedule: i64) -> Result<bool, Error> {
-        let lead = LEAD_US;
+    /// decoder paused for lack of data resumes once it has the lead. While
+    /// the other track is short of the lead its data is still to come, after
+    /// this in the stream, and waiting here would hold it back until too late.
+    fn wait_for_room(&mut self, track: Track, schedule: i64) -> Result<bool, Error> {
         let started = *self.started.get_or_insert_with(Instant::now);
         loop {
             if self.stop.load(Ordering::Relaxed) {
@@ -243,14 +261,27 @@ impl<'a> Feeder<'a> {
             if self.paused.is_none() && self.presented.is_some_and(|(_, changed)| changed.elapsed() > FROZEN_AFTER) {
                 return Err(Error::DecoderFrozen(FROZEN_AFTER));
             }
-            if schedule <= position + lead {
+            let lead = position + LEAD_US;
+            if schedule <= lead {
                 return Ok(true);
             }
             if self.paused.is_some() {
                 self.resume()?;
                 continue;
             }
+            if self.end_beside(track).is_some_and(|end| end < lead) && schedule <= lead + MAX_SKEW_US {
+                return Ok(true);
+            }
             std::thread::sleep(MAX_WAIT_SLICE);
+        }
+    }
+
+    /// Where the data handed over of the track beside `track` ends on the
+    /// timeline (µs); None when the decoder has no other.
+    fn end_beside(&self, track: Track) -> Option<i64> {
+        match track {
+            Track::Video => self.audio.then_some(self.audio_end_us),
+            Track::Audio => Some(self.video_handed_us),
         }
     }
 

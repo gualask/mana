@@ -86,6 +86,58 @@ fn a_gap_in_the_audio_is_filled_with_silence() {
 }
 
 #[test]
+fn audio_that_starts_after_the_video_comes_after_silence() {
+    let fed = run(|feeder, _| {
+        // A live stream joined where it carries the audio 2 s before the
+        // video of its time.
+        assert!(feeder.feed_video(b"au", 0, Some(10_000_000), Some(10_000_000), None)?);
+        assert!(feeder.feed_audio(&ADTS, 0, 12_000_000, 0)?);
+        Ok(())
+    });
+    assert_eq!(fed.audio.first(), Some(&0));
+    assert!(fed.audio.windows(2).all(|pair| pair[1] - pair[0] <= 43_000_000), "{:?}", fed.audio);
+    assert_eq!(fed.audio.last(), Some(&2_000_000_000));
+}
+
+#[test]
+fn audio_from_before_the_start_of_the_video_is_dropped() {
+    let fed = run(|feeder, _| {
+        assert!(feeder.feed_video(b"au", 0, Some(10_000_000), Some(10_000_000), None)?);
+        // The stream carries the audio after the video of its time: joined at
+        // a picture, it still gives the sound of those before it.
+        for at in [9_950_000, 9_971_333, 9_992_666, 10_013_999] {
+            assert!(feeder.feed_audio(&ADTS, 0, at, 0)?);
+        }
+        Ok(())
+    });
+    // The third frame starts before the picture and goes on past it.
+    assert_eq!(fed.audio, [0, 13_999_000]);
+}
+
+#[test]
+fn audio_of_a_time_already_fed_is_dropped() {
+    let fed = run(|feeder, _| {
+        assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        // The last one twice, as where a segment starts with the sound the
+        // one before it ended with.
+        for at in [0, 21_333, 42_666, 63_999, 63_999] {
+            assert!(feeder.feed_audio(&ADTS, 0, at, 0)?);
+        }
+        // A new section goes on from the position reached: its sound starts
+        // 60 ms before its first picture.
+        assert!(feeder.feed_video(b"au", 1, Some(5_060_000), Some(5_060_000), None)?);
+        for at in [5_000_000, 5_021_333, 5_042_666, 5_063_999] {
+            assert!(feeder.feed_audio(&ADTS, 1, at, 0)?);
+        }
+        Ok(())
+    });
+    // The picture is at 104 ms: the sound of 44 ms was fed already, that of
+    // 65 ms overlaps it by less than a frame, as uneven timestamps do.
+    assert_eq!(fed.video, [0, 103_999_000]);
+    assert_eq!(fed.audio, [0, 21_333_000, 42_666_000, 63_999_000, 65_332_000, 86_665_000, 107_998_000]);
+}
+
+#[test]
 fn a_decoder_short_of_data_pauses_until_it_has_the_lead_again() {
     const FRAME_US: i64 = 40_000;
     let fed = run(|feeder, fed| {
@@ -114,17 +166,59 @@ fn a_hole_longer_than_the_lead_is_played_through() {
     let started = Instant::now();
     let fed = run(|feeder, _| {
         assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        assert!(feeder.feed_audio(&ADTS, 0, 0, 0)?);
         // As the TV, it tells a position short of what it was handed.
         assert!(feeder.backend.pause());
         assert!(feeder.feed_video(b"au", 0, Some(40_000), Some(40_000), None)?);
         // A segment is missing: only what comes after it moves the position.
         assert!(feeder.feed_video(b"au", 0, Some(HOLE_US), Some(HOLE_US), None)?);
+        assert!(feeder.feed_audio(&ADTS, 0, HOLE_US, 0)?);
         Ok(())
     });
     assert_eq!(fed.video, [0, 40_000_000, HOLE_US * 1000]);
+    assert_eq!(fed.audio.last(), Some(&(HOLE_US * 1000)));
     // In real time: handed once the clock is within the lead of it.
     let took = started.elapsed();
     assert!(took >= Duration::from_millis(300) && took < Duration::from_secs(3), "{took:?}");
+}
+
+#[test]
+fn a_track_late_in_the_stream_gets_the_lead_too() {
+    const FRAME_US: i64 = 50_000;
+    let started = Instant::now();
+    let fed = run(|feeder, _| {
+        assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        assert!(feeder.backend.pause());
+        // The stream carries the audio 2 s before the video of its time.
+        for at in (FRAME_US..=LEAD_US).step_by(FRAME_US as usize) {
+            assert!(feeder.feed_audio(&ADTS, 0, at + 2_000_000, 0)?);
+            assert!(feeder.feed_video(b"au", 0, Some(at), Some(at), None)?);
+        }
+        Ok(())
+    });
+    assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
+    assert_eq!(fed.video.last(), Some(&(LEAD_US * 1000)));
+}
+
+#[test]
+fn a_track_waits_once_the_other_has_the_lead_and_never_goes_past_the_skew() {
+    let started = Instant::now();
+    run(|feeder, _| {
+        assert!(feeder.feed_video(b"au", 0, Some(0), Some(0), None)?);
+        assert!(feeder.backend.pause());
+        // Only the audio comes: as far as the skew, then in real time.
+        assert!(feeder.feed_audio(&ADTS, 0, LEAD_US + MAX_SKEW_US, 0)?);
+        assert!(started.elapsed() < Duration::from_millis(200), "{:?}", started.elapsed());
+        assert!(feeder.feed_audio(&ADTS, 0, LEAD_US + MAX_SKEW_US + 300_000, 0)?);
+        assert!(started.elapsed() >= Duration::from_millis(300), "{:?}", started.elapsed());
+        // The video has the lead too: the audio waits for its own.
+        let video = started.elapsed().as_micros() as i64 + LEAD_US;
+        assert!(feeder.feed_video(b"au", 0, Some(video), Some(video + 300_000), None)?);
+        feeder.audio_end_us = video;
+        assert!(feeder.feed_audio(&ADTS, 0, video + 300_000, 0)?);
+        assert!(started.elapsed() >= Duration::from_millis(600), "{:?}", started.elapsed());
+        Ok(())
+    });
 }
 
 #[test]

@@ -75,6 +75,7 @@ pub struct Timeline {
 
 /// A source timestamp placed on the timeline.
 pub struct Placed {
+    /// Negative before the first packet's time, where the timeline starts.
     pub us: i64,
     /// Whether the track jumped to a new mapping right after the position
     /// reached: a discontinuity no other track crossed before.
@@ -105,7 +106,7 @@ impl Timeline {
         let crossed = self.section[track as usize].replace(section).is_some_and(|last| last != section);
         let jumped = crossed || previous.is_some_and(|p| (source_us - p).abs() > JUMP_US);
         if !jumped {
-            return Placed { us: mapping.apply(source_us).max(0), jumped: false };
+            return Placed { us: mapping.apply(source_us), jumped: false };
         }
         let other_crossed = if crossed {
             self.latest_section == Some(section)
@@ -114,7 +115,7 @@ impl Timeline {
         };
         if other_crossed {
             self.mapping[track as usize] = Some(latest);
-            return Placed { us: latest.apply(source_us).max(0), jumped: false };
+            return Placed { us: latest.apply(source_us), jumped: false };
         }
         debug!(
             "jump of {} ms in the {} timestamps (from {} to {} ms): timeline realigned",

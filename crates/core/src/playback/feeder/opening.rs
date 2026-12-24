@@ -79,34 +79,56 @@ struct Playing<'a> {
     feeder: Feeder<'a>,
     formats: Formats,
     without_audio: bool,
+    /// The audio read before the first video packet, where the timeline
+    /// starts; None from then on.
+    before_video: Option<Vec<Packet>>,
 }
 
 impl<'a> Playing<'a> {
     fn start(load: Load<'a>, formats: Formats, without_audio: bool) -> Result<Self, Error> {
         let feeder = Feeder::start(load.open, load.stop, load.stats, formats)?;
-        Ok(Self { load, feeder, formats, without_audio })
+        Ok(Self { load, feeder, formats, without_audio, before_video: Some(Vec::new()) })
     }
 
-    /// Feeds `packet`; how the opening ended, when it did.
+    /// Feeds `packet`; how the opening ended, when it did. The first video
+    /// packet goes first, so that the timeline starts there and not at a
+    /// sound of seconds later, which a stream may carry before it.
     fn packet(&mut self, packet: Packet) -> Result<Option<Ended>, Error> {
+        let waiting = match (&packet, &mut self.before_video) {
+            (Packet::Audio { .. }, Some(waiting)) => {
+                waiting.push(packet);
+                return Ok(None);
+            }
+            (Packet::Video { .. }, waiting) => waiting.take().unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        for packet in std::iter::once(packet).chain(waiting) {
+            if !self.feed(packet)? {
+                return Ok(Some(Ended::Done));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Feeds one packet; false when playback must stop, as at the end.
+    fn feed(&mut self, packet: Packet) -> Result<bool, Error> {
         let audio = self.formats.audio.is_some();
-        let fed = match packet {
+        match packet {
             Packet::Video { data, pts_us, dts_us, section, .. } => {
                 // The decoder has an audio track: keep it fed alongside the video.
                 let silence = (audio && self.without_audio).then_some(AUDIO_OFFSET_US);
-                self.feeder.feed_video(&data, section, dts_us, pts_us, silence)?
+                self.feeder.feed_video(&data, section, dts_us, pts_us, silence)
             }
             Packet::Audio { data, pts_us: Some(pts), section } if audio => {
-                self.feeder.feed_audio(&data, section, pts, AUDIO_OFFSET_US)?
+                self.feeder.feed_audio(&data, section, pts, AUDIO_OFFSET_US)
             }
-            Packet::Audio { .. } => true,
+            Packet::Audio { .. } => Ok(true),
             Packet::Eof => {
                 self.feeder.set_phase(Phase::Draining);
                 self.feeder.drain();
-                false
+                Ok(false)
             }
-        };
-        Ok((!fed).then_some(Ended::Done))
+        }
     }
 
     /// A new section, with its formats when known: a decoder loaded again,
@@ -135,5 +157,35 @@ impl<'a> Playing<'a> {
         let offset_us = self.feeder.timeline.continue_after_loop();
         log!("restarted from the beginning, offset {} ms", offset_us / 1000);
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::playback::fake;
+    use crate::playback::{AudioCodec, VideoCodec};
+
+    /// An ADTS frame: AAC-LC, 48 kHz, stereo, 16 bytes long.
+    const ADTS: [u8; 16] = [0xFF, 0xF1, 0x4C, 0x80, 0x02, 0x1F, 0xFC, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    #[test]
+    fn the_timeline_starts_at_the_first_video_packet_also_when_audio_comes_before_it() {
+        let (open, fed) = fake::open();
+        let (stop, stats) = (AtomicBool::new(false), Mutex::new(Stats::default()));
+        let formats = Formats { video: VideoCodec::H264, width: 1280, height: 720, audio: Some(AudioCodec::Aac) };
+        let mut playing = Playing::start(Load { open: &open, stop: &stop, stats: &stats }, formats, false).unwrap();
+        let audio = |pts| Packet::Audio { data: ADTS.to_vec(), pts_us: Some(pts), section: 0 };
+        let video = |pts| Packet::Video { data: b"au".to_vec(), pts_us: Some(pts), dts_us: Some(pts), keyframe: true, section: 0 };
+        // Joined where the stream carries the audio a second before the
+        // video of its time.
+        for packet in [audio(11_000_000), audio(11_021_333), video(10_000_000), video(10_040_000)] {
+            assert!(playing.packet(packet).unwrap().is_none());
+        }
+        let fed = fed.lock().unwrap();
+        assert_eq!(fed.video, [0, 40_000_000]);
+        // Silence up to the sound, then the two frames that waited.
+        assert_eq!(fed.audio.first(), Some(&0));
+        assert_eq!(fed.audio[fed.audio.len() - 2..], [1_000_000_000, 1_021_333_000]);
     }
 }

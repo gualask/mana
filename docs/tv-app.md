@@ -208,8 +208,11 @@ breaks off, requested again
 of each response, at most 8 MiB, which is what the queue holds, are held back
 before being passed to the demuxer: this is the margin against the network
 slowdowns that an HLS live stream has in the segments behind the live edge,
-at the cost of 3 s more at every start. At start the track that begins
-earlier is cut to the start of the other, the video up to a keyframe. AAC
+at the cost of 3 s more at every start. At start, of two separate tracks
+the one that begins earlier is cut to the start of the other, the video up to
+a keyframe. A single stream plays from its first video packet: the sound from
+before it is dropped, and silence takes the place of a sound that starts
+later. AAC
 packed audio, whose timestamp is only in the ID3 tag of each segment, is
 repackaged into MPEG-TS
 ([packed_audio.rs](../crates/core/src/live/hls/packed_audio.rs)). At every
@@ -237,11 +240,14 @@ arrived yet. At every channel change the Starfish object is destroyed after
 unloading: one left alive holds on to the decoder, and after two channels
 the B1 refuses loading (error 601).
 
-Data goes to the TV at most 1.5 s ahead of what it is playing, regulated on
-the presented position and not on a clock of its own. The TV tells a position
+Data goes to the TV 1.5 s ahead of what it is playing, regulated on the
+presented position and not on a clock of its own. The TV tells a position
 five times a second, and none across a hole in the stream, while its clock
-runs on: the time since the last one counts too. The demuxer reads on its own
-thread: when data is missing the pipeline pauses with less than 0.5 s ahead
+runs on: the time since the last one counts too. The 1.5 s are of both
+tracks: a stream may carry the audio seconds before the video of the same
+time, or after it, and the track that comes first goes up to 10 s further
+ahead while the other is short of them. The demuxer reads on its own thread:
+when data is missing the pipeline pauses with less than 0.5 s of video ahead
 and restarts when it again has the full lead. Left
 running, Starfish advances its clock even with nothing to play and then runs
 at about 2× to catch up, out of sync. A jump in the timestamps or the move to

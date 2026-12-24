@@ -66,7 +66,8 @@ Abbreviations: **H** = hls.js `src/`, **M** = Media3
 |---|---|---|
 | Codec change | — | Handled: the pipeline reloads; to add, medium: audio sample rate and channels are not compared |
 | Packed audio with ID3 timestamps | M `HlsMediaChunk.peekId3PrivTimestamp` | Handled ([packed_audio.rs](../crates/core/src/live/hls/packed_audio.rs)) |
-| Gaps in the audio | H `MP4Remuxer.remuxAudio` (silent frames, overlaps discarded) | Handled for gaps; to add, medium: overlaps |
+| Gaps in the audio, also before its start | H `MP4Remuxer.remuxAudio` (silent frames, from the start of the video, for at most 10 s; overlaps discarded) | Handled |
+| Audio of a time already played, as where a section starts with sound from before its first picture | H `MP4Remuxer.remuxAudio` drops the frames that overlap by more than one | Handled in the same way; at the start of a stream too |
 | Whole stretches without audio | no equivalent found | Handled: AAC silence |
 
 ## Live edge, stalls and recovery
@@ -78,6 +79,7 @@ Abbreviations: **H** = hls.js `src/`, **M** = Media3
 | Growing delay from the live edge | H `latency-controller.ts`; M `DefaultLivePlaybackSpeedControl` (not read) | To add, medium: reopen from the edge beyond a threshold |
 | Stalled playback | H `gap-controller.ts` | Handled: after 15 s the stream reopens, at most 6 times in 5 minutes |
 | A hole in the timestamps (a segment skipped) | H `gap-controller.ts` `_trySkipBufferHole` (jumps to the data after it) | Handled: up to 3 s it plays through in real time, on the last picture and with silence, and the delay from the live edge stays; longer, the timeline closes it. Before 24 December one between 1.5 and 3 s held the feeding back until the 15 s above |
+| Audio and video of the same time far apart in the file | Each track has its own buffer: H a `SourceBuffer`, M a `SampleQueue` in `HlsSampleStreamWrapper`; ffplay reads on until every track has more than 1 s (`stream_has_enough_packets`) | Handled: both tracks get 1.5 s ahead of the clock, and the one that comes first up to 10 s more. Before 24 December, with the audio more than 1.5 s before its video, playback stopped at the first picture and so did every reopening (the likely cause of a match given up at half-time on 20 December); with the audio as much after, it reached the TV too late |
 | Network outage or slow network | — | Handled: the pipeline pauses before it runs out of data, and after more than 10 s without data the stream reopens from the edge ([playback](tv-app.md#how-playback-works)); after 30 s without a new picture the viewing ends |
 
 ## Variant selection
