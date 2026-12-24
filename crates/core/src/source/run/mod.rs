@@ -5,10 +5,11 @@
 //! bound every run, whatever the source asks.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 
 use url::Url;
 
-use super::{Catalogue, Flow, Headers, Item, Resolve, Source, Use};
+use super::{Catalogue, Flow, Headers, Item, Resolve, Route, Source, Use};
 use crate::net::{self, Answer};
 
 mod failure;
@@ -144,26 +145,29 @@ impl<'a> Engine<'a> {
             if !url.is_empty() && !seen.insert(url.clone()) {
                 return Err(Failure { outcome: Outcome::Limit, at: "resolve".into(), cause: Cause::Problem("a candidate leads back to itself".into()) });
             }
-            let (at, flow) = match &self.source.resolve {
-                Resolve::Steps(flow) => ("resolve".to_string(), flow),
-                Resolve::Routes(routes) => {
-                    let Some(route) = routes.iter().find(|route| matches(&route.when, &candidate)) else {
-                        let host = Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(url);
-                        return Err(Failure { outcome: Outcome::UnsupportedHost, at: "resolve.routes".into(), cause: Cause::Problem(host) });
-                    };
-                    match &route.to {
-                        Use::Stream(headers) => return self.direct(&candidate, headers.as_ref()),
-                        Use::Resolver(name) => (format!("resolvers.{name}"), &self.source.resolvers[name]),
-                    }
-                }
+            candidate = match self.follow(&candidate, item)? {
+                ControlFlow::Break(resolved) => return Ok(resolved),
+                ControlFlow::Continue(next) => next,
             };
-            match self.flow_value(&at, flow, self.inputs(Some(item), Some(&candidate)))? {
-                Value::Stream(resolved) => return Ok(resolved),
-                Value::Next(fields) => candidate = Candidate { fields },
-                other => return Err(Failure::changed(&at, format!("ends on {}", other.name()))),
-            }
         }
         Err(Failure { outcome: Outcome::Limit, at: "resolve".into(), cause: Cause::Problem(format!("more than {MAX_CHAIN} candidates")) })
+    }
+
+    /// Where `candidate` of `item` leads: to the media, or on to the next
+    /// candidate.
+    fn follow(&mut self, candidate: &Candidate, item: &Item) -> Result<ControlFlow<Resolved, Candidate>, Failure> {
+        let (at, flow) = match &self.source.resolve {
+            Resolve::Steps(flow) => ("resolve".to_string(), flow),
+            Resolve::Routes(routes) => match &route(routes, candidate)?.to {
+                Use::Stream(headers) => return self.direct(candidate, headers.as_ref()).map(ControlFlow::Break),
+                Use::Resolver(name) => (format!("resolvers.{name}"), &self.source.resolvers[name]),
+            },
+        };
+        match self.flow_value(&at, flow, self.inputs(Some(item), Some(candidate)))? {
+            Value::Stream(resolved) => Ok(ControlFlow::Break(resolved)),
+            Value::Next(fields) => Ok(ControlFlow::Continue(Candidate { fields })),
+            other => Err(Failure::changed(&at, format!("ends on {}", other.name()))),
+        }
     }
 
     /// A route's `use = "stream"`: the candidate's URL is the media.
@@ -271,6 +275,15 @@ fn fields_of(entry: Value, required: &[&str]) -> Result<BTreeMap<String, String>
         Some(missing) => Err(format!("an entry without `{missing}`")),
         None => Ok(fields),
     }
+}
+
+/// The first of `routes` for `candidate`.
+fn route<'r>(routes: &'r [Route], candidate: &Candidate) -> Result<&'r Route, Failure> {
+    routes.iter().find(|route| matches(&route.when, candidate)).ok_or_else(|| {
+        let url = candidate.fields.get("url").cloned().unwrap_or_default();
+        let host = Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(url);
+        Failure { outcome: Outcome::UnsupportedHost, at: "resolve.routes".into(), cause: Cause::Problem(host) }
+    })
 }
 
 /// Whether `candidate` has what `when` asks: its `type`, and its URL's
