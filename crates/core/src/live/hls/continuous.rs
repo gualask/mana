@@ -90,7 +90,7 @@ fn read(
         if section > 0 {
             log!("ts: connected again, section {section}");
         }
-        if sender.send(Piece { section: Some(section), bytes: Vec::new() }).is_err() {
+        if sender.send(Piece { section: Some(section), bytes: Vec::new(), position: None }).is_err() {
             return Ok(());
         }
         let Some(reason) = pass_on(body, url, sender, stop) else { return Ok(()) };
@@ -129,7 +129,7 @@ fn pass_on(mut body: Body, url: &Url, sender: &Sender, stop: &Stop) -> Option<St
         };
         tables.trim(&mut chunk);
         let ready = margin.pass(chunk, broken.is_some());
-        if !ready.into_iter().all(|bytes| sender.send(Piece { section: None, bytes }).is_ok()) {
+        if !ready.into_iter().all(|bytes| sender.send(Piece { section: None, bytes, position: None }).is_ok()) {
             return None;
         }
         if broken.is_some() {

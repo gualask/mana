@@ -3,13 +3,14 @@
 
 use std::time::Instant;
 
-use super::playlist::MediaPlaylist;
+use super::playlist::{MediaPlaylist, Segment};
 
 /// A point in the time of a stream, the start of a segment, as variants
 /// share it: its date, when the playlist has EXT-X-PROGRAM-DATE-TIME; else
 /// its distance from the start of an ended playlist, or from the live edge
 /// when the playlist was fetched. Its number tells it only within what the
 /// distance from the live edge leaves open.
+#[derive(Clone)]
 pub(super) struct Position {
     sequence: u64,
     date: Option<f64>,
@@ -60,11 +61,13 @@ impl Position {
         (nearest.sequence, distance(nearest))
     }
 
-    /// The `nearest` segment, unless it starts more than half a target
-    /// duration from this point, which the playlist does not reach then.
-    pub(super) fn within(&self, playlist: &MediaPlaylist, fetched_at: Instant) -> Option<u64> {
+    /// The segment of `playlist` that can take the place of the one here:
+    /// the `nearest`, unless it is still to come or starts more than half
+    /// a target duration away, as the playlist does not reach here then.
+    pub(super) fn replacement<'a>(&self, playlist: &'a MediaPlaylist, fetched_at: Instant) -> Option<&'a Segment> {
         let (sequence, away) = self.nearest(playlist, fetched_at);
-        (away <= playlist.target_duration.as_secs_f64() / 2.0).then_some(sequence)
+        let reached = away <= playlist.target_duration.as_secs_f64() / 2.0;
+        playlist.segments.iter().find(|s| reached && s.sequence == sequence)
     }
 }
 

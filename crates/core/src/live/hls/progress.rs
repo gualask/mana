@@ -1,9 +1,8 @@
 //! Where following a live playlist stands from one reload to the next, and
 //! the rules that follow from it: where to start, what goes ahead of a
-//! segment, where another variant goes on and what it replaces, when to
-//! reload, when the playlist is stuck.
+//! segment, where another variant goes on, when to reload, when the
+//! playlist is stuck.
 
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use url::Url;
@@ -23,16 +22,12 @@ const STUCK_HALF_TARGETS: u32 = 7;
 pub(super) struct Progress {
     /// The next segment to send, once the first reload chose where to start.
     pub(super) next: Option<u64>,
-    /// The segments of the variant followed that were sent last and may
-    /// still wait for the demuxer.
-    waiting: VecDeque<u64>,
     /// Where the variant switched from left off, until the first reload of
     /// the new one finds its segment there.
     left: Option<Position>,
-    /// Where those of `waiting` start, for the variant switched to, and
-    /// whether it takes their place.
-    replaced: VecDeque<Position>,
-    replaces: bool,
+    /// Whether the variant switched to takes the place of what waits for
+    /// the demuxer too, until its first reload tries.
+    pub(super) replaces: bool,
     /// The initialization section (fMP4) last sent ahead of the segments.
     sent_init: Option<Url>,
     pub(super) sent_segment: bool,
@@ -47,9 +42,7 @@ impl Progress {
     pub(super) fn new() -> Self {
         Self {
             next: None,
-            waiting: VecDeque::new(),
             left: None,
-            replaced: VecDeque::new(),
             replaces: false,
             sent_init: None,
             sent_segment: false,
@@ -96,9 +89,8 @@ impl Progress {
         segment.init.is_some() && segment.init != self.sent_init
     }
 
-    /// Records `segment` as sent, the last of the `waiting` ones that the
-    /// demuxer did not take yet: following goes on after it.
-    pub(super) fn sent(&mut self, segment: &Segment, waiting: usize) {
+    /// Records `segment` as sent: following goes on after it.
+    pub(super) fn sent(&mut self, segment: &Segment) {
         if segment.discontinuity {
             debug!("hls: discontinuity at segment {}", segment.sequence);
         }
@@ -110,10 +102,6 @@ impl Progress {
         }
         self.sent_segment = true;
         self.new_section = false;
-        self.replaced.clear();
-        self.waiting.push_back(segment.sequence);
-        let taken = self.waiting.len().saturating_sub(waiting);
-        self.waiting.drain(..taken);
         self.next = Some(segment.sequence + 1);
     }
 
@@ -124,35 +112,14 @@ impl Progress {
     }
 
     /// Leaves `playlist`, fetched at `fetched_at`, for another variant,
-    /// which goes on from the same point in time: the variants of a stream
-    /// may number their segments each its own way (RFC 8216 §4.3.3.2). When
-    /// it `replaces`, it takes the place of what still waits for the
-    /// demuxer too.
+    /// which goes on from the same point in time; when it `replaces`, it
+    /// takes the place of what still waits for the demuxer too.
     pub(super) fn switch(&mut self, playlist: &MediaPlaylist, fetched_at: Instant, replaces: bool) {
         if let Some(next) = self.next.take() {
-            let position = |sequence| Position::of(playlist, sequence, fetched_at);
-            let listed = self.waiting.drain(..).filter(|&sequence| sequence >= playlist.media_sequence);
-            self.replaced = listed.map(position).collect();
-            self.left = Some(position(next));
+            self.left = Some(Position::of(playlist, next, fetched_at));
         }
         self.replaces = replaces;
         self.new_section = true;
-    }
-
-    /// The segment of `playlist`, fetched at `fetched_at`, to put in place
-    /// of the last ones sent before the switch, and of how many: from the
-    /// first of the `waiting` that the demuxer did not take yet. Each call
-    /// gives up the place the one before gave.
-    pub(super) fn replacement<'a>(&mut self, playlist: &'a MediaPlaylist, fetched_at: Instant, waiting: usize) -> Option<(&'a Segment, usize)> {
-        while self.replaces && let Some(position) = self.replaced.pop_front() {
-            let count = self.replaced.len() + 1;
-            let sequence = position.within(playlist, fetched_at);
-            let segment = playlist.segments.iter().find(|s| Some(s.sequence) == sequence);
-            if let Some(segment) = segment.filter(|_| count <= waiting) {
-                return Some((segment, count));
-            }
-        }
-        None
     }
 }
 
@@ -179,7 +146,7 @@ pub(super) fn reload_wait(playlist: &MediaPlaylist, added: bool) -> Duration {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// A live playlist with target duration 2 s and `count` segments of
@@ -190,7 +157,7 @@ mod tests {
 
     /// `count` segments of `duration` s from sequence `first`, after the
     /// tags in `head`.
-    fn numbered(first: u64, count: u64, duration: f64, head: &str) -> MediaPlaylist {
+    pub(in crate::live::hls) fn numbered(first: u64, count: u64, duration: f64, head: &str) -> MediaPlaylist {
         let mut text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{first}\n{head}");
         for i in 0..count {
             text += &format!("#EXTINF:{duration},\ns{i}.ts\n");
@@ -258,51 +225,6 @@ mod tests {
         assert_eq!(switched(&ended(0), 1, &ended(500), Duration::from_secs(9)), 501);
     }
 
-    /// Follows `from` to its end, where `waiting` segments wait for the
-    /// demuxer, then leaves it, loaded again as `reloaded`, for another
-    /// variant that takes their place.
-    fn asked(from: &MediaPlaylist, waiting: usize, reloaded: &MediaPlaylist) -> (Progress, Instant) {
-        let (mut progress, fetched) = (Progress::new(), Instant::now());
-        for segment in &from.segments {
-            progress.sent(segment, waiting);
-        }
-        assert_eq!(progress.waiting.len(), waiting, "the ones taken are forgotten");
-        progress.switch(reloaded, fetched, true);
-        (progress, fetched)
-    }
-
-    #[test]
-    fn a_variant_takes_the_place_of_the_segments_that_still_wait() {
-        let old = numbered(100, 6, 2.0, "");
-        let new = numbered(500, 6, 2.0, "");
-        let place = |progress: &mut Progress, new: &MediaPlaylist, at, waiting| {
-            progress.replacement(new, at, waiting).map(|(segment, count)| (segment.sequence, count))
-        };
-        // 103, 104 and 105 wait: from the first one, then from the next.
-        let (mut progress, fetched) = asked(&old, 3, &old);
-        assert_eq!(place(&mut progress, &new, fetched, 3), Some((503, 3)));
-        assert_eq!(place(&mut progress, &new, fetched, 2), Some((504, 2)));
-        assert_eq!(place(&mut progress, &new, fetched, 0), None, "the demuxer took them all");
-        assert_eq!(progress.start(&new, fetched), 506);
-        // The demuxer took 103 meanwhile: 104 is the first.
-        let (mut progress, fetched) = asked(&old, 3, &old);
-        assert_eq!(place(&mut progress, &new, fetched, 2), Some((504, 2)));
-        // Once in their place, the new variant goes on from there.
-        progress.sent(&new.segments[4], 1);
-        assert_eq!(place(&mut progress, &new, fetched, 1), None);
-        assert_eq!(progress.start(&new, fetched), 505);
-        // 103 is no longer listed, by the variant left or by the new one.
-        let (mut progress, fetched) = asked(&old, 3, &numbered(104, 2, 2.0, ""));
-        assert_eq!(place(&mut progress, &new, fetched, 3), Some((504, 2)));
-        let (mut progress, fetched) = asked(&old, 3, &old);
-        assert_eq!(place(&mut progress, &numbered(504, 2, 2.0, ""), fetched, 3), Some((504, 2)));
-        // The new one does not list the last yet, as the dates tell.
-        let dated = |first, count| numbered(first, count, 2.0, "#EXT-X-PROGRAM-DATE-TIME:2026-11-21T10:00:00Z\n");
-        let (mut progress, fetched) = asked(&dated(100, 6), 2, &dated(100, 6));
-        assert_eq!(place(&mut progress, &dated(500, 5), fetched, 2), Some((504, 2)));
-        assert_eq!(place(&mut progress, &dated(500, 5), fetched, 2), None);
-    }
-
     #[test]
     fn a_section_starts_with_its_initialization_section_and_outlives_a_skipped_segment() {
         let text = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"a.mp4\"\n#EXTINF:2,\n0.m4s\n#EXTINF:2,\n1.m4s\n\
@@ -316,11 +238,11 @@ mod tests {
         assert_eq!(opening(&progress, 0), (Some(0), Some("/a.mp4".into())));
         progress.skip(&playlist.segments[0]);
         assert_eq!(opening(&progress, 1), (Some(0), Some("/a.mp4".into())), "nothing was sent yet");
-        progress.sent(&playlist.segments[1], 1);
+        progress.sent(&playlist.segments[1]);
         assert_eq!(opening(&progress, 2), (Some(1), Some("/a.mp4".into())));
         progress.skip(&playlist.segments[2]);
         assert_eq!(opening(&progress, 3), (Some(1), Some("/a.mp4".into())), "the section starts one later");
-        progress.sent(&playlist.segments[3], 1);
+        progress.sent(&playlist.segments[3]);
         assert_eq!(opening(&progress, 3), (None, None));
         assert_eq!(opening(&progress, 4), (Some(1), Some("/b.mp4".into())));
     }

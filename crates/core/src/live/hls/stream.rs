@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use super::position::Position;
 use crate::live::Interruption;
 use crate::playback::Input;
 
@@ -22,6 +23,9 @@ pub(super) struct Piece {
     /// starts one: that ends the section being read, if any.
     pub(super) section: Option<u64>,
     pub(super) bytes: Vec<u8>,
+    /// Where its segment starts, for one of another variant to take its
+    /// place; none in a continuous stream.
+    pub(super) position: Option<Position>,
 }
 
 /// Stops the threads of one opening of a source: when the viewing stops, or
@@ -159,9 +163,10 @@ impl Sender {
         }
     }
 
-    /// How many pieces wait for the demuxer.
-    pub(super) fn waiting(&self) -> usize {
-        self.queue.waiting.lock().unwrap().len()
+    /// Where each piece that waits for the demuxer starts, the first one
+    /// first.
+    pub(super) fn waiting(&self) -> Vec<Option<Position>> {
+        self.queue.waiting.lock().unwrap().iter().map(|piece| piece.position.clone()).collect()
     }
 
     /// Puts `piece` in place of the last `count` pieces queued, unless the
@@ -264,7 +269,7 @@ mod tests {
     }
 
     fn piece(section: Option<u64>, bytes: &[u8]) -> Piece {
-        Piece { section, bytes: bytes.to_vec() }
+        Piece { section, bytes: bytes.to_vec(), position: None }
     }
 
     #[test]
@@ -296,9 +301,9 @@ mod tests {
         }
         assert_eq!(stream.read(&mut [0; 1]).unwrap(), 1);
         assert!(!sender.replace(3, piece(Some(7), b"AB")), "the first one is being read");
-        assert_eq!(sender.waiting(), 2);
+        assert_eq!(sender.waiting().len(), 2);
         assert!(sender.replace(2, piece(Some(7), b"CD")));
-        assert_eq!(sender.waiting(), 1);
+        assert_eq!(sender.waiting().len(), 1);
         drop(sender);
         let mut read = Vec::new();
         stream.read_to_end(&mut read).unwrap();
@@ -314,7 +319,7 @@ mod tests {
         let (sender, stream) = queue(1, 1024, stop());
         sender.send(piece(None, b"ab")).unwrap();
         assert!(!sender.send_unless(piece(None, b"cd"), || true).unwrap());
-        assert_eq!(sender.waiting(), 1);
+        assert_eq!(sender.waiting().len(), 1);
         drop(stream);
         assert!(sender.send_unless(piece(None, b"cd"), || true).is_err(), "the demuxer is gone");
     }

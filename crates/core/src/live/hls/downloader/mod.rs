@@ -12,6 +12,7 @@ use url::Url;
 use super::download::Patience;
 use super::ladder::Ladder;
 use super::playlist::{MediaPlaylist, Segment, text};
+use super::position::Position;
 use super::progress::{Progress, reload_wait, stuck};
 use super::segment::{self, Segments};
 use super::stream::{Gone, POLL, Piece, Sender, Stop};
@@ -146,7 +147,8 @@ impl Downloader {
                 batch.switch = Some(variant);
                 break;
             }
-            match self.send(segment, progress, sender, stop)? {
+            let position = Position::of(playlist, segment.sequence, fetched_at);
+            match self.send(segment, position, progress, sender, stop)? {
                 Sent::Segment => batch.added = true,
                 Sent::Skipped => {}
                 Sent::Cut => {
@@ -162,8 +164,9 @@ impl Downloader {
         Ok(Some(batch))
     }
 
-    /// Sends one segment, with what goes ahead of it.
-    fn send(&mut self, segment: &Segment, progress: &mut Progress, sender: &Sender, stop: &Stop) -> Result<Sent, Failure> {
+    /// Sends one segment, which starts at `position`, with what goes ahead
+    /// of it.
+    fn send(&mut self, segment: &Segment, position: Position, progress: &mut Progress, sender: &Sender, stop: &Stop) -> Result<Sent, Failure> {
         let (section, init) = progress.opening(segment);
         let Some(init) = self.retry(stop, None, |d| d.fetch_init(init))? else { return Ok(Sent::Gone) };
         let started = Instant::now();
@@ -184,12 +187,13 @@ impl Downloader {
         if !progress.sent_segment {
             log!("{}: first segment, {} KB in {} ms", self.label, data.len() / 1024, started.elapsed().as_millis());
         }
-        match sender.send_unless(Piece { section, bytes: joined(init, data) }, || self.is_asked()) {
+        let piece = Piece { section, bytes: joined(init, data), position: Some(position) };
+        match sender.send_unless(piece, || self.is_asked()) {
             Ok(true) => {}
             Ok(false) => return Ok(Sent::Cut),
             Err(Gone) => return Ok(Sent::Gone),
         }
-        progress.sent(segment, sender.waiting());
+        progress.sent(segment);
         Ok(Sent::Segment)
     }
 
