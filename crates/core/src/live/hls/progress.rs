@@ -65,7 +65,7 @@ impl Progress {
         let first = playlist.media_sequence;
         let mut from = match (self.next, self.left.take()) {
             (Some(next), _) => next,
-            (None, Some(left)) => left.find(playlist, fetched_at),
+            (None, Some(left)) => left.nearest(playlist, fetched_at).0,
             (None, None) if playlist.ended => first,
             (None, None) => playlist.live_start(),
         };
@@ -180,28 +180,16 @@ impl Position {
     }
 
     /// The segment of `playlist`, fetched at `fetched_at`, that starts
-    /// nearest to this point: by date when both have one, else by distance
-    /// from the start of two ended playlists, else from the live edge,
-    /// which moved on meanwhile. Past its last segment, the one to come.
+    /// nearest to this point, and how many seconds from it: by date when
+    /// both have one, else by distance from the start of two ended
+    /// playlists, else from the live edge, which moved on meanwhile. Past
+    /// its last segment, the one to come.
     ///
     /// The live edge moves a segment at a time, so its distance is off by
     /// up to one: the nearest start alone would skip a segment published
     /// between the two downloads, or repeat one when the next is almost
     /// due. A segment that near with the same number is the one, as most
     /// variants share their numbering, though none has to.
-    fn find(&self, playlist: &MediaPlaylist, fetched_at: Instant) -> u64 {
-        self.nearest(playlist, fetched_at).0
-    }
-
-    /// The segment `find` gives, unless it starts more than half a target
-    /// duration from this point, which the playlist does not reach then.
-    fn within(&self, playlist: &MediaPlaylist, fetched_at: Instant) -> Option<u64> {
-        let (sequence, away) = self.nearest(playlist, fetched_at);
-        (away <= playlist.target_duration.as_secs_f64() / 2.0).then_some(sequence)
-    }
-
-    /// The segment `find` gives, and how many seconds from this point it
-    /// starts.
     fn nearest(&self, playlist: &MediaPlaylist, fetched_at: Instant) -> (u64, f64) {
         let starts = starts(playlist);
         let total = starts.last().map_or(0.0, |s| s.time);
@@ -220,6 +208,13 @@ impl Position {
         };
         let nearest = starts.iter().min_by(|a, b| distance(a).total_cmp(&distance(b))).expect("the end is a start");
         (nearest.sequence, distance(nearest))
+    }
+
+    /// The `nearest` segment, unless it starts more than half a target
+    /// duration from this point, which the playlist does not reach then.
+    fn within(&self, playlist: &MediaPlaylist, fetched_at: Instant) -> Option<u64> {
+        let (sequence, away) = self.nearest(playlist, fetched_at);
+        (away <= playlist.target_duration.as_secs_f64() / 2.0).then_some(sequence)
     }
 }
 
