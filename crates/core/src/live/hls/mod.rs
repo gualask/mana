@@ -8,6 +8,7 @@ mod downloader;
 mod ladder;
 pub(in crate::live) mod packed_audio;
 pub(in crate::live) mod playlist;
+mod position;
 mod progress;
 mod segment;
 mod stream;
