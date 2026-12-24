@@ -49,6 +49,25 @@ The sections below hold the measurements, should a weaker TV need them.
   kernel, in GLib, `libstdc++` and `libplayerAPIs`, not in the app's code
   ([profile](cpu-arm.md#checks-on-the-b1)).
 
+## Source engine
+
+A reference in a source copies the whole value of its step, and each `.json`
+parses the answer again
+([value.rs](../../crates/core/src/source/run/value.rs)). On the B1 (24
+December, medians of 21 runs) the engine's own time, the network left out, is:
+
+| Flow | Engine | Entries |
+|---|---|---|
+| Rai's catalogue | 13 ms | 15 |
+| Pluto's guide, 328 KB | 48 ms | 131 |
+| Two catalogues of events | 5 and 20 ms | 29 and 39 |
+| An event's candidates | 3 ms at most | |
+| A candidate's resolution | 4 ms at most | |
+
+The requests of the same flows take 100–800 ms, so the copies stay: borrowed
+values would tie every step to the lifetime of the ones before it, to save a
+few milliseconds nobody sees.
+
 ## TLS and AES decryption
 
 - ring removed hardware AES and GHASH on 32-bit ARM
@@ -106,13 +125,32 @@ The sections below hold the measurements, should a weaker TV need them.
   and 20 s of samples: the previous build uses 0.13 cores, with
   `aes::soft::fixslice` at 18.5% of samples and the `hls` thread at 29.4%;
   the new one 0.11 cores, with no AES samples and `hls` at 13.9%.
-- ureq keeps the connection pool in the `Agent` (a connection unused for
-  15 s is closed since ureq 3), and rustls resumes TLS 1.3 sessions by default
-  ([ureq](https://docs.rs/ureq/3.6.0/src/ureq/pool.rs.html),
-  [rustls](https://docs.rs/rustls/0.23.46/src/rustls/client/builder.rs.html)),
-  official. Mana creates one `Agent` per source
-  ([net.rs](../../crates/core/src/net.rs)), and in the Rai Scuola profile
-  certificate verification does not show up.
+- rustls resumes TLS 1.3 sessions by default
+  ([rustls](https://docs.rs/rustls/0.23.46/src/rustls/client/builder.rs.html)),
+  official, and in the Rai Scuola profile certificate verification does not
+  show up.
+
+## Connections
+
+ureq keeps its connections in the `Agent` and closes one unused for 15 s
+([pool.rs](https://docs.rs/ureq/3.6.0/src/ureq/pool.rs.html)), official. Mana
+makes an agent for each `Client` ([net.rs](../../crates/core/src/net.rs)): the
+list, a folder's catalogue, an event's signals, the logos, a viewing's
+resolution and its playback each have their own. One agent for them all was
+tried on the B1 on 24 December, from OK to Starfish's `Play`, the same build
+with it and without in alternate rounds, on Rai channels, whose resolution
+asks the host of their catalogue first:
+
+| Pace | Own agents | One agent | Openings |
+|---|---|---|---|
+| 20 s on each channel | 1251 ms | 1189 ms | 12 and 16 |
+| A few seconds on each | 1240 ms | 1060 ms | 15 and 15 |
+
+The times are medians, and nearly all the gain is in the resolution. On
+three channels of different hosts the difference, from −0.3 to +0.2 s, is
+that between one opening and the next. So each keeps its agent: at the pace
+of watching the gain is 5%, and the source engine, which asks once, would
+find connections closed by their server or lost with the network.
 
 ## Memory
 
