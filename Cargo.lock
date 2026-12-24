@@ -979,6 +979,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mana-opbench"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "cbc",
+]
+
+[[package]]
 name = "mana-tv"
 version = "0.1.0"
 dependencies = [

@@ -189,7 +189,7 @@ apps/
       screens/              # home screen (home.rs), Settings (setup.rs), language in use (language.rs), arrival of the list (list_updates.rs), playing what is chosen (play.rs), folders open (folders.rs), search (search.rs, with its keyboard in search/keyboard.rs), signals menu drawn (signals_menu.rs), over the video (video.rs, with the information panel in info.rs and the loading indicator drawn in loader.rs), renderer, text, QR code, channel list, logos in texture slots, pointer zones
       phone/                # page served to the phone while Settings is open: server, minimal HTTP, HTML
       palette.rs            # colours of the screens and of the page
-      platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions, Starfish backend, data folder
+      platform/             # SDL, keys, Magic Remote pointer, TV locale (locale.rs), CPU AES instructions (cpu.rs), Starfish backend, data folder
       settings.rs           # mana.conf in the data folder, then /tmp/mana.conf
       autotest.rs           # automatic start, zapping, interface trial; frame statistics in autotest/frames.rs
   desktop/                  # mana-desktop, beta: state (app.rs, with levels, keys, logos, the status's note, the settings, the search, the signals menu, the volume and the mouse in app/), drawing of the home screen and of the video with the list over it (view.rs, the settings, the search, the loader, the information panel, the quality menu, the signals menu and the volume's bar in view/), backend decoding in software (backend/: video, where pictures are written in pictures.rs and their way to the screen measured in screen.rs, audio, clock)

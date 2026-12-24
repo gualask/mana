@@ -1,10 +1,15 @@
 [workspace]
-members = ["crates/core", "apps/tv", "apps/desktop"]
+members = ["crates/core", "apps/tv", "apps/desktop", "dev/tv/opbench"]
 # The desktop app builds only on the desktop: left out of the commands of
-# the TV (`cargo zigbuild --target armv7…`) and of a plain `cargo test`;
-# `-p mana-desktop` or `--workspace` take it.
+# the TV (`cargo zigbuild --target armv7…`) and of a plain `cargo test`, as
+# the benchmark dev/tv/opbench.py builds; `-p` or `--workspace` take them.
 default-members = ["crates/core", "apps/tv"]
 resolver = "3"
+
+# What the core and the benchmark of its decryption both build with.
+[workspace.dependencies]
+aes = "0.9"
+cbc = "0.2"
 
 [workspace.package]
 edition = "2024"

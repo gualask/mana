@@ -6,9 +6,16 @@
 //! AES-128 segment, with the aes crate and as the app does it (the ARMv8
 //! AES instructions, when the CPU has them).
 
+// No tests here: those of the decryption are the core's, and are looked for
+// beside the file included.
+#![cfg(not(test))]
+
 use std::hint::black_box;
 use std::time::Instant;
 
+#[cfg(target_arch = "arm")]
+#[path = "../../../../apps/tv/src/platform/cpu.rs"]
+mod cpu;
 #[path = "../../../../crates/core/src/live/hls/decrypt.rs"]
 mod decrypt;
 
@@ -42,26 +49,21 @@ fn main() {
     decryption("AES-128-CBC, come l'app", decrypt::decrypt);
 }
 
-/// As the app's platform layer: the AES instructions when the kernel
-/// reports them (`HWCAP2_AES`).
+/// As the app's platform layer: the AES instructions when the CPU has them.
 fn use_aes_instructions() -> bool {
     #[cfg(target_arch = "arm")]
-    {
-        unsafe extern "C" {
-            fn getauxval(kind: std::ffi::c_ulong) -> std::ffi::c_ulong;
-        }
-        // SAFETY: getauxval only reads the auxiliary vector (AT_HWCAP2).
-        if unsafe { getauxval(26) } & 1 != 0 {
-            // SAFETY: the kernel reports the instructions.
-            unsafe { decrypt::assume_aes_instructions() };
-            return true;
-        }
+    if cpu::has_aes_instructions() {
+        // SAFETY: the CPU has them.
+        unsafe { decrypt::assume_aes_instructions() };
+        return true;
     }
     false
 }
 
+type Decrypt = fn(&decrypt::Key, &[u8; 16], &mut Vec<u8>) -> Result<(), decrypt::Error>;
+
 /// Nanoseconds per byte and MB/s of `decrypt` on a segment, over 2 s.
-fn decryption(name: &str, decrypt: fn(&[u8; 16], &[u8; 16], &mut Vec<u8>) -> Result<(), decrypt::Error>) {
+fn decryption(name: &str, decrypt: Decrypt) {
     let (key, iv) = ([0x2b; 16], [0x0f; 16]);
     let mut segment = vec![0x5a; SEGMENT_BYTES];
     // Random data has no valid padding: the error comes after the whole

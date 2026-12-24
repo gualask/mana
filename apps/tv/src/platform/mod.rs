@@ -1,6 +1,8 @@
 //! Platform integration: process environment, SDL window, input mapping
 //! and the TV's language.
 
+#[cfg(webos)]
+mod cpu;
 pub mod keys;
 pub mod locale;
 pub mod pointer;
@@ -95,22 +97,13 @@ pub fn open_backend() -> OpenBackend {
 }
 
 /// Whether segments are decrypted with the CPU's AES instructions: on the
-/// TV, when the kernel reports them (`HWCAP2_AES`), as on the B1's
-/// Cortex-A73 in AArch32; the core only uses them once told.
+/// TV, when it has them; the core only uses them once told.
 pub fn use_aes_instructions() -> bool {
     #[cfg(webos)]
-    {
-        const AT_HWCAP2: std::ffi::c_ulong = 26;
-        const HWCAP2_AES: std::ffi::c_ulong = 1 << 0;
-        unsafe extern "C" {
-            fn getauxval(kind: std::ffi::c_ulong) -> std::ffi::c_ulong;
-        }
-        // SAFETY: getauxval only reads the auxiliary vector (glibc 2.16).
-        if unsafe { getauxval(AT_HWCAP2) } & HWCAP2_AES != 0 {
-            // SAFETY: the kernel reports the instructions.
-            unsafe { mana_core::live::hls::assume_aes_instructions() };
-            return true;
-        }
+    if cpu::has_aes_instructions() {
+        // SAFETY: the CPU has them.
+        unsafe { mana_core::live::hls::assume_aes_instructions() };
+        return true;
     }
     false
 }
