@@ -118,7 +118,7 @@ There is no conditional between steps: choices live only in routes.
 | `url.query_after` | text → text (raw, to the end) | `from`, `name` |
 | `url.set` | text → text | `from`, `name`, `value`: one query parameter set, the others kept |
 | `base64.decode` / `base64.encode` | text ↔ bytes | `from`, `alphabet` (`standard`, `url`), `padding = false` to encode without `=` |
-| `hex.decode` / `hex.encode` | text ↔ bytes | `from` |
+| `hex.decode` | text → bytes | `from` |
 | `rot47` | text → text | `from` |
 | `rot13` | text → text: ASCII letters rotated, everything else kept | `from` |
 | `utf8.decode` | bytes → text, failing on bytes that are not UTF-8 | `from` |

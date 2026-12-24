@@ -80,7 +80,6 @@ impl Operation {
                 }
             }
             "hex.decode" => Self::HexDecode { from: fields(&["from"])?.required_template("from")? },
-            "hex.encode" => Self::HexEncode { from: fields(&["from"])?.required_template("from")? },
             "rot47" => Self::Rot47 { from: fields(&["from"])?.required_template("from")? },
             "rot13" => Self::Rot13 { from: fields(&["from"])?.required_template("from")? },
             "utf8.decode" => Self::Utf8Decode { from: fields(&["from"])?.required_template("from")? },

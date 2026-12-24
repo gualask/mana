@@ -346,18 +346,16 @@ fn stream_headers_are_filled_and_patterns_are_not_templates() {
 fn values_convert_as_the_contract_says() {
     let source = small(
         "[[resolve.steps]]\nid = \"b\"\nop = \"base64.decode\"\nfrom = \"aGk\"\nalphabet = \"url\"\n\
-         [[resolve.steps]]\nid = \"h\"\nop = \"hex.encode\"\nfrom = \"{b}\"\n\
-         [[resolve.steps]]\nid = \"m\"\nop = \"md5\"\nfrom = \"hi\"\n\
+         [[resolve.steps]]\nid = \"m\"\nop = \"md5\"\nfrom = \"{b}\"\n\
          [[resolve.steps]]\nid = \"r\"\nop = \"rot47\"\nfrom = \"lab\"\n\
          [[resolve.steps]]\nid = \"q\"\nop = \"url.query_after\"\nfrom = \"https://p.example/?a=1&url=https://m.example/x?t=1&txTime=2\"\nname = \"url\"\n\
          [[resolve.steps]]\nid = \"u\"\nop = \"url.set\"\nfrom = \"https://p.example/?a=1&b=2\"\nname = \"a\"\nvalue = \"3\"\n\
          [[resolve.steps]]\nid = \"d\"\nop = \"record\"\nfields = { at = { from = \"23/11/2026 20:30\", format = \"%d/%m/%Y %H:%M\", zone = \"+08:00\" } }\n\
-         [[resolve.steps]]\nid = \"s\"\nop = \"stream\"\nurl = \"{q}\"\nheaders = { h = \"{h}\", m = \"{m}\", r = \"{r}\", u = \"{u}\", c = \"{r|component}\", d = \"{d.at}\" }\n",
+         [[resolve.steps]]\nid = \"s\"\nop = \"stream\"\nurl = \"{q}\"\nheaders = { m = \"{m}\", r = \"{r}\", u = \"{u}\", c = \"{r|component}\", d = \"{d.at}\" }\n",
     );
     let resolved = Web::new(vec![]).engine(&source).resolve(&candidate(&[("id", "x")]), &item(&[])).unwrap();
     assert_eq!(resolved.url.as_str(), "https://m.example/x?t=1&txTime=2");
     let got: BTreeMap<_, _> = resolved.headers.into_iter().collect();
-    assert_eq!(got["h"], "6869");
     assert_eq!(got["m"], "49f68a5c8493ec2c0bf489821c21fc3b");
     assert_eq!(got["r"], "=23");
     assert_eq!(got["u"], "https://p.example/?b=2&a=3");

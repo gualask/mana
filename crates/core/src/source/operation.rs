@@ -45,7 +45,6 @@ pub enum Operation {
     Base64Decode { from: Template, alphabet: Alphabet },
     Base64Encode { from: Template, alphabet: Alphabet, padding: bool },
     HexDecode { from: Template },
-    HexEncode { from: Template },
     Rot47 { from: Template },
     /// ASCII letters rotated by 13, everything else kept.
     Rot13 { from: Template },
@@ -188,7 +187,7 @@ impl Operation {
             Self::Stream { .. } => Kind::Stream,
             Self::Next { .. } => Kind::Next,
             Self::HtmlAttr { .. } | Self::TextMatch { .. } | Self::Text { .. } | Self::UrlParam { .. } => Kind::Text,
-            Self::UrlQueryAfter { .. } | Self::UrlSet { .. } | Self::Base64Encode { .. } | Self::HexEncode { .. } => Kind::Text,
+            Self::UrlQueryAfter { .. } | Self::UrlSet { .. } | Self::Base64Encode { .. } => Kind::Text,
             Self::Rot47 { .. } | Self::Rot13 { .. } | Self::Utf8Decode { .. } | Self::Md5 { .. } => Kind::Text,
         }
     }
@@ -213,7 +212,7 @@ impl Operation {
                 p.extend(base.iter().map(|t| ("base", t, Text)));
                 p
             }
-            Self::Protobuf { from } | Self::Base64Encode { from, .. } | Self::HexEncode { from } => vec![("from", from, Bytes)],
+            Self::Protobuf { from } | Self::Base64Encode { from, .. } => vec![("from", from, Bytes)],
             Self::ListMap { list, .. } => vec![("list", list, List)],
             Self::Text { template } => vec![("template", template, Text)],
             Self::UrlParam { from, .. } | Self::UrlQueryAfter { from, .. } => vec![("from", from, Text)],

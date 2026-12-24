@@ -106,7 +106,6 @@ fn pure(operation: &Operation, scope: &Scope) -> Result<Value, String> {
         }
         Operation::Base64Encode { from, alphabet, padding } => Value::Text(base64_engine(*alphabet, *padding).encode(scope.fill(from)?.bytes()?)),
         Operation::HexDecode { from } => Value::Bytes(hex(&scope.text(from)?)?),
-        Operation::HexEncode { from } => Value::Text(scope.fill(from)?.bytes()?.iter().map(|b| format!("{b:02x}")).collect()),
         Operation::Rot47 { from } => Value::Text(rot47(&scope.fill(from)?.text()?)),
         Operation::Rot13 { from } => Value::Text(rot13(&scope.fill(from)?.text()?)),
         Operation::Utf8Decode { from } => Value::Text(scope.fill(from)?.text()?),

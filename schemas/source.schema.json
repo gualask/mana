@@ -638,26 +638,6 @@
               "$ref": "#/$defs/step_id"
             },
             "op": {
-              "const": "hex.encode"
-            },
-            "from": {
-              "$ref": "#/$defs/template"
-            }
-          },
-          "required": [
-            "id",
-            "op",
-            "from"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "id": {
-              "$ref": "#/$defs/step_id"
-            },
-            "op": {
               "const": "rot47"
             },
             "from": {
