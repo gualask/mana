@@ -154,10 +154,10 @@ webos-native-app-kit and moonlight-tv call luna (plx-native uses
 `SDL_GetPreferredLocales`, and `LANG` is not read on webOS; the desktop build
 reads `LC_ALL`, `LC_MESSAGES` or `LANG` instead. A code whose language is
 `it` gives Italian, any other code English, and so does a call that fails,
-times out or answers without the code. The first frame waits for the answer,
-together with the window's focus. "Language" in Settings cycles Automatic,
-Italiano and English with OK, left and right, applies at once and is kept;
-a change of the TV's language while the app runs is not followed. An error
+times out or answers without the code. The first frame waits for the answer.
+"Language" in Settings cycles Automatic, Italiano and English with OK, left
+and right, applies at once and is kept; a change of the TV's language while
+the app runs is not followed. An error
 shows untranslated only what comes from outside the app, as FFmpeg's,
 Starfish's or the system's words and a server's answer; the errors carry it
 as a field of their own, and everything Mana words is in the catalogs. The

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use autotest::Autotest;
 use mana_core::log::{self, debug, log};
+use mana_core::look;
 use mana_core::session::Session;
 use platform::keys::{self, Action};
 use platform::pointer::Pointer;
@@ -37,10 +38,6 @@ const LOADING_REDRAW_MS: i32 = 100;
 const LOADER_REDRAW_MS: i32 = screens::LOADER_REDRAW.as_millis() as i32;
 /// While animating, events are only polled: the vsync'd swap paces frames.
 const ANIMATING_REDRAW_MS: i32 = 0;
-/// SDL window event: the window got the focus, after the compositor showed it.
-const WINDOW_FOCUS_GAINED: u8 = 12;
-/// How long the first frame waits for the focus at most.
-const FIRST_FRAME_LIMIT: Duration = Duration::from_secs(1);
 /// While the first frame waits for the TV's language, which comes within
 /// `locale::LIMIT`, events are waited for this long at most.
 const LANGUAGE_POLL_MS: i32 = 20;
@@ -72,50 +69,39 @@ fn main() {
 
 /// Returns whether playback ended before the app did.
 fn run() -> Result<bool, String> {
+    // Decoded while the window opens: it takes the TV 150 ms.
+    let background = std::thread::spawn(look::background);
     let sdl = Sdl::open(platform::SDL_CANDIDATES, platform::SDL_HINTS, &platform::WINDOW)?;
     // SAFETY: the SDL GL context is current on this thread for its lifetime.
     let gl = unsafe { glow::Context::from_loader_function_cstr(|name| sdl.gl_proc_address(name)) };
-    let mut renderer = Renderer::new(gl, platform::WINDOW.gles2)?;
+    let mut renderer = Renderer::new(gl, platform::WINDOW.gles2, background)?;
     let mut text = Text::load(platform::FONT_CANDIDATES)?;
     let mut app = App::new(Session::new(platform::open_backend()));
     let mut autotest = Autotest::start(&mut app);
-    let mut surface = sdl.drawable_size();
-    log!("GL {} · surface {surface:?}", renderer.info());
+    log!("GL {} · surface {:?}", renderer.info(), sdl.drawable_size());
     let mut pointer = Pointer::new(sdl.pixels_per_unit());
-    // Frames swapped before the compositor shows the window are not given
-    // back in time: the driver adds a 1920×1080 buffer, 8 MB of GPU memory
-    // for the app's whole life. The loader redraws at once, so wait. The
-    // first frame also waits for the TV's language, so that the text never
-    // changes language on screen.
-    let started = Instant::now();
-    let mut focused = false;
-    // Until the window has the focus, for at most FIRST_FRAME_LIMIT.
-    let held_for_focus = |focused: bool| !focused && started.elapsed() < FIRST_FRAME_LIMIT;
 
     loop {
-        let timeout = redraw_timeout(&autotest, &app);
         app.refresh();
         autotest.tick(&mut app);
         log::trim();
-        let timeout = if held_for_focus(focused) { timeout.max(LOADER_REDRAW_MS) } else { timeout };
-        let timeout = if app.language_ready() { timeout } else { timeout.min(LANGUAGE_POLL_MS) };
+        // The first frame waits for the TV's language, so that the text
+        // never changes language on screen, and for nothing else: the
+        // compositor shows the window once it has a frame.
+        let ready = app.language_ready();
+        if ready {
+            pointer.set_scale(sdl.pixels_per_unit());
+            let drawing = Instant::now();
+            app.draw(&mut renderer, &mut text, sdl.drawable_size());
+            let draw = drawing.elapsed();
+            sdl.swap();
+            autotest.frame_drawn(&app, draw);
+        }
+        let timeout = if ready { redraw_timeout(&autotest, &app) } else { LANGUAGE_POLL_MS };
         let mut events = sdl.wait_events(timeout).into_iter();
-        if events.any(|event| {
-            focused |= matches!(event, Event::Window(WINDOW_FOCUS_GAINED));
-            matches!(handle_event(event, &mut app, &mut pointer), Outcome::Exit)
-        }) {
+        if events.any(|event| matches!(handle_event(event, &mut app, &mut pointer), Outcome::Exit)) {
             return Ok(app.close(CLOSE_LIMIT));
         }
-        if held_for_focus(focused) || !app.language_ready() {
-            continue;
-        }
-        surface = sdl.drawable_size();
-        pointer.set_scale(sdl.pixels_per_unit());
-        let drawing = std::time::Instant::now();
-        app.draw(&mut renderer, &mut text, surface);
-        let draw = drawing.elapsed();
-        sdl.swap();
-        autotest.frame_drawn(&app, draw);
     }
 }
 

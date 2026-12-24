@@ -127,7 +127,8 @@ audio).
 - GPU memory is not in RSS: the `/dev/mali0` mappings have no resident pages.
   The kernel reports it per process in `/proc/gpu/PID`, in 4 KB pages, and in
   total as `GPUTotal` in `/proc/meminfo`: 12.5 MB for Mana during a live
-  stream, 10.8 MB on the home screen.
+  stream, 10.8 MB on the home screen; 8 MB more since 10 December, for the
+  background picture.
 - The main heap (`[heap]`) held 47–54 MB, already 51 MB on the home screen:
   fontdue 0.9.5 builds the outlines of every glyph when loading ("Fonts are
   fully parsed on creation", a non-goal of its
@@ -139,19 +140,26 @@ audio).
   ([text.rs](../../apps/tv/src/screens/text.rs)) the app takes 78 MB on Rai 1,
   95 MB on Nove and 30 MB on the home screen, same CPU and same text on
   screen (screenshots compared).
-- Frames swapped before the compositor shows the window cost a third
-  1920×1080 buffer, 8 MB of GPU memory for the whole life of the process:
-  with fontdue loading the font delayed the first frame; without it the
-  loader of an autoplayed channel redrew at once and `/proc/gpu/PID` went
-  from 12.5 to 20.7 MB, back to 12.1 MB when the first frame waits for
-  `SDL_WINDOWEVENT_FOCUS_GAINED`, which arrives about 200 ms after the window
-  opens ([main.rs](../../apps/tv/src/main.rs)). None of plx-native,
+- The GL driver keeps a copy of a texture's data after `glTexImage2D` until
+  the texture is first drawn, or for about a second in which the app draws
+  nothing; `glFinish` and `glFlush` do not release it. On the B1 (24
+  December, `/proc/gpu/PID` read at every step of the start) the app holds
+  17.5 MB with the logos' 8 MB texture uploaded, 26.5 MB with the background
+  too and up to 37 MB in the first frames of the home screen, then 20.2 MB.
+  A channel opened from there takes 21.8 MB. A start straight on a channel
+  (`/tmp/mana-autoplay`, for the tests) never draws the background and keeps
+  30.3 MB.
+- Until 24 December those 8 MB were taken for a third 1920×1080 buffer, due
+  to frames swapped before the compositor shows the window, and the first
+  frame waited for `SDL_WINDOWEVENT_FOCUS_GAINED`, for at most 1 s. webOS
+  gives a window the focus about 100 ms after its first frame, so every start
+  waited the whole second, in which the driver released the copy. Now the
+  first frame waits only for the TV's language, as none of plx-native,
   moonlight-tv, stremio-origin, webos-native-app-kit and punktfunk waits
-  before its first frame or limits the EGL buffers; SDL-webOS waits for the
-  Wayland frame callback at most 50 ms at 60 Hz, then swaps anyway
-  ([SDL_waylandopengles.c](https://github.com/webosbrew/SDL-webOS/blob/df872985380ba0b5ae0fa97cca7cedf2d95bd959/src/video/wayland/SDL_waylandopengles.c)),
-  official; that the callbacks do not arrive before the window is shown is
-  inference.
+  before its own, and the background, which takes 150 ms to decode, is
+  decoded while the window opens
+  ([main.rs](../../apps/tv/src/main.rs)): the home screen is drawn 0.3–0.4 s
+  after the process starts, instead of 1.5 s.
 - Fonts in the other native apps: stremio-origin and webos-native-app-kit
   map the system fonts with `mmap` and read only the pages of the glyphs used
   ([text.c](https://github.com/stremio-origin/webos/blob/911e61a00276685b81392bf9541dcf5b542f8b62/src/ui/text.c),

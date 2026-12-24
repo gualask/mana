@@ -6,6 +6,8 @@
 //! over the rest. The background of the screens without a video, a texture
 //! of its own, goes first, under all of them.
 
+use std::thread::JoinHandle;
+
 use glow::HasContext;
 use mana_core::catalog::logos::THUMBNAIL;
 use mana_core::look;
@@ -79,7 +81,9 @@ unsafe fn texture_parameters(gl: &glow::Context) {
 }
 
 impl Renderer {
-    pub fn new(gl: glow::Context, gles: bool) -> Result<Self, String> {
+    /// The renderer on the context `gl`; it waits for `background`, the
+    /// background being decoded, once its own textures are up.
+    pub fn new(gl: glow::Context, gles: bool, background: JoinHandle<look::Picture>) -> Result<Self, String> {
         let header = if gles { "#version 100\n" } else { "#version 120\n" };
         // SAFETY: the GL context passed in is current on this thread; every
         // object created here is owned by the renderer.
@@ -101,7 +105,7 @@ impl Renderer {
             texture_parameters(&gl);
 
             // About 8 MB, uploaded once.
-            let picture = look::background();
+            let picture = background.join().expect("the background decodes");
             let background = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(background));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
