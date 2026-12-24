@@ -1,8 +1,8 @@
 //! Following one playlist on its own thread: reloads, the segments not sent
 //! yet with their sections and initialization sections, the switches to
-//! another variant as the bandwidth changes, the stuck playlist that asks
-//! for the opening to be opened again, and the retries every download of a
-//! source goes through.
+//! another variant as the bandwidth changes or the viewer asks (asked.rs),
+//! the stuck playlist that asks for the opening to be opened again, and the
+//! retries every download of a source goes through.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -14,13 +14,14 @@ use super::ladder::Ladder;
 use super::playlist::{MediaPlaylist, Segment, text};
 use super::progress::{Progress, reload_wait, stuck};
 use super::segment::{self, Segments};
-use super::stream::{Chunk, POLL, Sender, Stop};
+use super::stream::{Gone, POLL, Piece, Sender, Stop};
 use crate::live::Interruption;
 use crate::live::playable::SegmentUrl;
-use crate::log::{debug, log};
+use crate::log::log;
 use crate::net::{self, Client};
 pub(super) use failure::Failure;
 
+mod asked;
 mod failure;
 mod retry;
 
@@ -78,7 +79,7 @@ impl Downloader {
         loop {
             let Some((fetched, switched)) = self.next_playlist(&playlist_url, first.take(), stop)? else { return Ok(()) };
             if let Some(last) = previous.take() && switched.is_some() {
-                progress.switch(&last.playlist, last.at);
+                progress.switch(&last.playlist, last.at, false);
             }
             if let Some(next) = switched {
                 playlist_url = next;
@@ -89,7 +90,7 @@ impl Downloader {
                 playlist_url = variant;
                 continue;
             }
-            if !should_reload(playlist, *fetched_at, sent.added, &progress, stop) {
+            if !sent.cut && !self.should_reload(playlist, *fetched_at, sent.added, &progress, stop) {
                 return Ok(());
             }
             previous = Some(fetched);
@@ -118,8 +119,9 @@ impl Downloader {
     }
 
     /// Sends the segments of `playlist`, fetched at `fetched_at`, not sent
-    /// yet, up to a switch to another variant; None once the demuxer is
-    /// gone or the opening stopped.
+    /// yet, up to a switch to another variant; the quality the viewer asked
+    /// for comes first, and cuts it short when asked for meanwhile. None
+    /// once the demuxer is gone or the opening stopped.
     fn send_new(
         &mut self,
         playlist: &MediaPlaylist,
@@ -128,17 +130,29 @@ impl Downloader {
         sender: &Sender,
         stop: &Stop,
     ) -> Result<Option<Batch>, Failure> {
+        if self.is_asked() && let Some(variant) = self.answer(playlist, fetched_at, progress) {
+            return Ok(Some(Batch { switch: Some(variant), ..Batch::default() }));
+        }
+        self.replace_waiting(playlist, fetched_at, progress, sender);
         let from = progress.start(playlist, fetched_at);
-        let mut batch = Batch { added: false, switch: None };
+        let mut batch = Batch::default();
         for segment in playlist.segments.iter().filter(|s| s.sequence >= from) {
+            if self.is_asked() {
+                batch.cut = true;
+                break;
+            }
             if let Some(variant) = self.ladder.as_ref().and_then(|ladder| ladder.lock().unwrap().choose(Instant::now())) {
-                progress.switch(playlist, fetched_at);
+                progress.switch(playlist, fetched_at, false);
                 batch.switch = Some(variant);
                 break;
             }
             match self.send(segment, progress, sender, stop)? {
                 Sent::Segment => batch.added = true,
                 Sent::Skipped => {}
+                Sent::Cut => {
+                    batch.cut = true;
+                    break;
+                }
                 Sent::Gone => return Ok(None),
             }
         }
@@ -148,24 +162,20 @@ impl Downloader {
         Ok(Some(batch))
     }
 
-    /// Sends one segment, preceded by the start of a section and by its
-    /// initialization section when they change. The first segment of
-    /// another variant starts a section too, its streams demuxed afresh,
-    /// with the same discontinuity number: its timestamps go on.
+    /// Sends one segment, with what goes ahead of it.
     fn send(&mut self, segment: &Segment, progress: &mut Progress, sender: &Sender, stop: &Stop) -> Result<Sent, Failure> {
-        if !self.open_section(segment, progress, sender, stop)? {
-            return Ok(Sent::Gone);
-        }
+        let (section, init) = progress.opening(segment);
+        let Some(init) = self.retry(stop, None, |d| d.fetch_init(init))? else { return Ok(Sent::Gone) };
         let started = Instant::now();
         // Once per segment: its retries go to the same URL.
-        let url = self.segment_url.as_ref().and_then(|rewrite| rewrite.rewrite(&segment.url)).unwrap_or_else(|| segment.url.clone());
+        let url = self.url_of(segment);
         let data = match self.retry(stop, Some(SEGMENT_PATIENCE), |d| d.fetch(segment, &url)) {
             Ok(Some(data)) => data,
             Ok(None) => return Ok(Sent::Gone),
             // Even one this client cannot read: the next may be fine.
             Err(error) => {
                 log!("hls: segment {} skipped: {}", segment.sequence, error.cause());
-                progress.next = Some(segment.sequence + 1);
+                progress.skip(segment);
                 return Ok(Sent::Skipped);
             }
         };
@@ -174,51 +184,13 @@ impl Downloader {
         if !progress.sent_segment {
             log!("{}: first segment, {} KB in {} ms", self.label, data.len() / 1024, started.elapsed().as_millis());
         }
-        if sender.send(Chunk::Bytes(data)).is_err() {
-            return Ok(Sent::Gone); // the demuxer is gone
+        match sender.send_unless(Piece { section, bytes: joined(init, data) }, || self.is_asked()) {
+            Ok(true) => {}
+            Ok(false) => return Ok(Sent::Cut),
+            Err(Gone) => return Ok(Sent::Gone),
         }
-        self.count_sent(segment, progress);
+        progress.sent(segment, sender.waiting());
         Ok(Sent::Segment)
-    }
-
-    /// Starts a section ahead of `segment` when it starts one, with its
-    /// initialization section when it changes or the section is new. False
-    /// once the demuxer is gone or the opening stopped.
-    fn open_section(&mut self, segment: &Segment, progress: &mut Progress, sender: &Sender, stop: &Stop) -> Result<bool, Failure> {
-        let new_init = segment.init.is_some() && segment.init != progress.sent_init;
-        let switched = std::mem::take(&mut progress.switched);
-        let new_section = progress.sent_segment && (segment.discontinuity || new_init || switched);
-        if (new_section || !progress.sent_segment) && sender.send(Chunk::Section(segment.discontinuity_sequence)).is_err() {
-            return Ok(false);
-        }
-        // A new section is demuxed afresh: it needs the initialization
-        // section again, even an unchanged one.
-        let Some(init) = segment.init.as_ref().filter(|_| new_init || new_section) else { return Ok(true) };
-        if !self.send_init(init, new_init && progress.sent_init.is_some(), segment, sender, stop)? {
-            return Ok(false);
-        }
-        progress.sent_init = Some(init.clone());
-        Ok(true)
-    }
-
-    /// Records `segment` as sent: following goes on after it.
-    fn count_sent(&self, segment: &Segment, progress: &mut Progress) {
-        progress.sent_segment = true;
-        if segment.discontinuity {
-            debug!("hls: discontinuity at segment {}", segment.sequence);
-        }
-        progress.next = Some(segment.sequence + 1);
-    }
-
-    /// Sends the initialization section `init` ahead of `segment`; `changed`
-    /// when it replaces another. False once the demuxer is gone or the
-    /// opening stopped.
-    fn send_init(&mut self, init: &Url, changed: bool, segment: &Segment, sender: &Sender, stop: &Stop) -> Result<bool, Failure> {
-        let Some(data) = self.retry(stop, None, |d| Ok(d.client.get(init, segment::MAX_BYTES)?))? else { return Ok(false) };
-        if changed {
-            log!("hls: new initialization section at segment {}", segment.sequence);
-        }
-        Ok(sender.send(Chunk::Bytes(data)).is_ok())
     }
 
     pub(super) fn client(&self) -> &Client {
@@ -232,6 +204,16 @@ impl Downloader {
         Ok(MediaPlaylist::parse(&text(body)?, &served)?)
     }
 
+    /// The initialization section at `init`; nothing when there is none.
+    fn fetch_init(&self, init: Option<&Url>) -> Result<Vec<u8>, Failure> {
+        Ok(init.map(|init| self.client.get(init, segment::MAX_BYTES)).transpose()?.unwrap_or_default())
+    }
+
+    /// Where to download `segment`.
+    fn url_of(&self, segment: &Segment) -> Url {
+        self.segment_url.as_ref().and_then(|rewrite| rewrite.rewrite(&segment.url)).unwrap_or_else(|| segment.url.clone())
+    }
+
     /// Downloads one segment from `url`, measuring the bandwidth for the
     /// ladder.
     fn fetch(&mut self, segment: &Segment, url: &Url) -> Result<Vec<u8>, Failure> {
@@ -242,14 +224,46 @@ impl Downloader {
         }
         Ok(data)
     }
+
+    fn should_reload(&self, playlist: &MediaPlaylist, at: Instant, added: bool, progress: &Progress, stop: &Stop) -> bool {
+        if playlist.ended {
+            return false;
+        }
+        if !added && stop.retunes && let Some(reason) = stuck(playlist, progress.progressed.elapsed(), progress.next) {
+            stop.interrupt(Interruption::Stuck(reason));
+            return false;
+        }
+        self.wait_unless_stopped(stop, at, reload_wait(playlist, added))
+    }
+
+    /// Waits until `wait` has passed since `since`, or the viewer asks for
+    /// another quality; false when stopped first.
+    fn wait_unless_stopped(&self, stop: &Stop, since: Instant, wait: Duration) -> bool {
+        while since.elapsed() < wait && !self.is_asked() {
+            if stop.is_set() {
+                return false;
+            }
+            std::thread::sleep(POLL);
+        }
+        true
+    }
+}
+
+/// `data` after its initialization section, if any.
+fn joined(init: Vec<u8>, data: Vec<u8>) -> Vec<u8> {
+    if init.is_empty() { data } else { [init, data].concat() }
 }
 
 /// What one pass over a playlist did.
+#[derive(Default)]
 struct Batch {
-    /// Whether a segment was sent.
+    /// Whether a new segment was sent.
     added: bool,
     /// The variant to go on with, chosen before the next segment.
     switch: Option<Url>,
+    /// Whether the viewer asked for another quality before its end: the
+    /// playlist is loaded again at once, to switch from a fresh one.
+    cut: bool,
 }
 
 /// How sending one segment ended.
@@ -257,28 +271,8 @@ enum Sent {
     Segment,
     /// It could not be read, and the next one follows.
     Skipped,
+    /// The viewer asked for another quality while it waited for room.
+    Cut,
     /// The demuxer is gone or the opening stopped.
     Gone,
-}
-
-fn should_reload(playlist: &MediaPlaylist, at: Instant, added: bool, progress: &Progress, stop: &Stop) -> bool {
-    if playlist.ended {
-        return false;
-    }
-    if !added && stop.retunes && let Some(reason) = stuck(playlist, progress.progressed.elapsed(), progress.next) {
-        stop.interrupt(Interruption::Stuck(reason));
-        return false;
-    }
-    wait_unless_stopped(stop, at, reload_wait(playlist, added))
-}
-
-/// Waits until `wait` has passed since `since`; false when stopped first.
-fn wait_unless_stopped(stop: &Stop, since: Instant, wait: Duration) -> bool {
-    while since.elapsed() < wait {
-        if stop.is_set() {
-            return false;
-        }
-        std::thread::sleep(POLL);
-    }
-    true
 }

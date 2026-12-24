@@ -61,6 +61,11 @@ const MAX_UP_HOLD_BELOW_GOOD: Duration = UP_PROVEN;
 /// needs (RaiPlay's takes 2.1 Mbit/s).
 const START_LINES: u32 = 576;
 const START_BANDWIDTH: u64 = 2_500_000;
+/// Share of the estimate a variant the viewer asks for may need to take
+/// the place of what waits to be read too: a segment of it comes in half
+/// the time it plays, so one late for the first segment that waits is in
+/// time for the second, and playback never waits for it.
+const REPLACE_SHARE: f64 = 0.5;
 
 /// The variants to switch between, the one followed and the bandwidth
 /// measured; kept across the openings of a source.
@@ -77,6 +82,8 @@ pub(super) struct Ladder {
     /// How long after going down before going up again.
     up_hold: Duration,
     choice: QualityChoice,
+    /// The choice the last `answer` was for.
+    answered: Quality,
 }
 
 impl Ladder {
@@ -98,6 +105,7 @@ impl Ladder {
             went_up: None,
             went_down: None,
             up_hold: UP_HOLD,
+            answered: choice.get(),
             choice,
         };
         ladder.current = ladder.chosen().unwrap_or(ladder.current);
@@ -147,6 +155,21 @@ impl Ladder {
     /// one fits in UP_SHARE of it and the hold since going down is over.
     pub(super) fn choose(&mut self, now: Instant) -> Option<Url> {
         self.follow_choice(|ladder| ladder.adapt(now))
+    }
+
+    /// Whether the viewer asked for another quality since the last `answer`.
+    pub(super) fn is_asked(&self) -> bool {
+        self.choice.get() != self.answered
+    }
+
+    /// The variant to follow for the quality the viewer asked for, at `now`,
+    /// when it is another one, and whether it takes the place of what waits
+    /// to be read too: when the network is fast enough (REPLACE_SHARE).
+    pub(super) fn answer(&mut self, now: Instant) -> Option<(Url, bool)> {
+        self.answered = self.choice.get();
+        let variant = self.choose(now)?;
+        let needed = self.variants[self.current].bandwidth as f64;
+        Some((variant, self.estimate().is_some_and(|estimate| needed <= estimate * REPLACE_SHARE)))
     }
 
     /// A manual choice also suppresses Auto when already on that variant.

@@ -113,6 +113,34 @@ fn the_quality_chosen_is_kept_whatever_the_bandwidth_until_auto() {
 }
 
 #[test]
+fn a_quality_asked_for_is_answered_once_and_replaces_what_waits_on_a_fast_network() {
+    let mut live = Live::new();
+    let answer = |live: &mut Live| {
+        assert!(live.ladder.is_asked());
+        let answer = live.ladder.answer(live.start + Duration::from_secs_f64(live.t));
+        assert!(!live.ladder.is_asked());
+        answer.map(|(url, replaces)| (url.path().to_string(), replaces))
+    };
+    assert!(!live.ladder.is_asked());
+    // Without a measure nothing tells how fast it is.
+    live.choice.set(Quality::Lines(720));
+    assert_eq!(answer(&mut live), Some(("/720.m3u8".into(), false)));
+    // 5 Mbit/s are twice what 720p needs, not what 1080p does.
+    live.download(10, 5e6);
+    live.choice.set(Quality::Lines(1080));
+    assert_eq!(answer(&mut live), Some(("/1080.m3u8".into(), false)));
+    live.choice.set(Quality::Lines(720));
+    assert_eq!(answer(&mut live), Some(("/720.m3u8".into(), true)));
+    // The variant followed already.
+    live.choice.set(Quality::Lines(800));
+    assert_eq!(answer(&mut live), None);
+    // Auto goes on with what the measures say, here a heavier one.
+    live.download(10, 50e6);
+    live.choice.set(Quality::Auto);
+    assert_eq!(answer(&mut live), Some(("/1080.m3u8".into(), true)));
+}
+
+#[test]
 fn below_a_good_picture_going_up_is_tried_again_at_least_once_a_minute() {
     let mut live = Live::new();
     let (mut down, path) = live.next_switch(30.0, |_| 1.5e6).unwrap();

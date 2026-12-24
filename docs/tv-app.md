@@ -306,7 +306,8 @@ core says them and decides when they show, for the desktop too
 ([session/info.rs](../crates/core/src/session/info.rs), drawn in
 [info.rs](../apps/tv/src/screens/info.rs)). On a live stream with several
 variants the right arrow opens the quality menu: "Auto" or one of the
-heights offered, applied from the next segment and kept when changing
+heights offered, applied after the segment on screen
+([variant selection](hls-cases.md#variant-selection)) and kept when changing
 channel, as the core keeps the menu for the desktop too
 ([session/quality.rs](../crates/core/src/session/quality.rs), drawn in
 [quality_menu.rs](../apps/tv/src/screens/quality_menu.rs)).

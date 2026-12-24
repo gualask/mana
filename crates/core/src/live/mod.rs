@@ -61,7 +61,8 @@ impl std::str::FromStr for Quality {
 }
 
 /// The viewer's choice, shared by the session that sets it and the
-/// downloads that follow it, which apply a change from the next segment.
+/// downloads that follow it, which apply a change to the segments that wait
+/// to be read too.
 #[derive(Clone, Default)]
 pub struct QualityChoice(Arc<AtomicU32>);
 

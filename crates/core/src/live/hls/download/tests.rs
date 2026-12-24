@@ -1,8 +1,10 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::channel;
 
 use super::*;
+use crate::live::Quality;
 use crate::playback::Input;
 
 /// Serves `answer(path)` on a local port, recording the paths asked.
@@ -75,6 +77,8 @@ fn a_slow_variant_gives_way_to_a_lighter_one_at_the_same_time_in_a_new_section()
         let playable = Playable::direct(format!("{address}/master-{numbering}.m3u8").parse().unwrap(), Vec::new());
         let live = Live::resolve(&playable, &Stop::new(&viewing), stats, &QualityChoice::default(), None).unwrap().unwrap();
         let mut stream = live.open(&Stop::new(&viewing)).unwrap().main;
+        // What waits stays: only a quality the viewer asks for replaces it.
+        wait_for(&asked, "/low-2.ts");
         let mut first = String::new();
         stream.read_to_string(&mut first).unwrap();
         assert_eq!(first, "high-0.ts");
@@ -137,9 +141,153 @@ fn a_playlist_is_never_a_continuous_stream() {
     assert!(!is_continuous(&text));
 }
 
+/// What `/master-B` serves: 720 lines in `/high.m3u8`, 360 in `/low.m3u8`
+/// for B bit/s; None for any other path. A segment of the tests, some ten
+/// bytes, measures about 1500 bit/s (`MIN_DOWNLOAD`).
+fn two_qualities(path: &str) -> Option<Vec<u8>> {
+    let bandwidth = path.strip_prefix("/master-")?;
+    let variant = |bandwidth: &str, name: &str, resolution: &str| {
+        format!("#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={resolution}\n{name}.m3u8\n")
+    };
+    let low = variant(bandwidth, "low", "640x360");
+    Some(format!("#EXTM3U\n{low}{}", variant("2000000", "high", "1280x720")).into_bytes())
+}
+
+/// Six segments of `variant`, all there from the start.
+fn whole(variant: &str) -> Vec<u8> {
+    let segments: String = (0..6).map(|i| format!("#EXTINF:2,\n{variant}-{i}.ts\n")).collect();
+    format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n{segments}#EXT-X-ENDLIST\n").into_bytes()
+}
+
+/// Opens `url` on 720 lines and starts reading its first segment.
+fn watch_high(url: &str, choice: &QualityChoice) -> (HlsStream, Stop) {
+    choice.set(Quality::Lines(720));
+    let stop = Stop::new(&Arc::default());
+    let live = Live::resolve(&Playable::direct(url.parse().unwrap(), Vec::new()), &stop, Arc::default(), choice, None);
+    let mut stream = live.unwrap().unwrap().open(&stop).unwrap().main;
+    assert_eq!(read(&mut stream, 1), "h");
+    (stream, stop)
+}
+
+fn read(stream: &mut HlsStream, count: usize) -> String {
+    let mut bytes = vec![0; count];
+    stream.read_exact(&mut bytes).unwrap();
+    String::from_utf8(bytes).unwrap()
+}
+
+fn read_section(stream: &mut HlsStream) -> String {
+    let mut text = String::new();
+    stream.read_to_string(&mut text).unwrap();
+    text
+}
+
+/// Waits until `path` is asked, far less than a reload of the live
+/// playlist below takes.
+fn wait_for(asked: &Mutex<Vec<String>>, path: &str) {
+    let started = Instant::now();
+    while !asked.lock().unwrap().iter().any(|p| p == path) {
+        assert!(started.elapsed() < Duration::from_secs(5), "{path} not among {:?}", asked.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_quality_asked_for_takes_the_place_of_what_waits_once_it_can() {
+    let (now, after) = ("low-1.tslow-2.tslow-3.tslow-4.tslow-5.ts", "low-4.tslow-5.ts");
+    for (asked_at, bandwidth, status, high, low) in [
+        // While the fourth segment waits for room beside three, then between
+        // two downloads.
+        ("/high-4.ts", 100, 200, "igh-0.ts", now),
+        ("/high-2.ts", 100, 200, "igh-0.ts", now),
+        // A network not twice as fast as it needs, or a first one refused:
+        // it goes on after what waits.
+        ("/high-4.ts", 1000, 200, "igh-0.tshigh-1.tshigh-2.tshigh-3.ts", after),
+        ("/high-4.ts", 100, 404, "igh-0.tshigh-1.tshigh-2.tshigh-3.ts", after),
+    ] {
+        let choice = QualityChoice::default();
+        let viewer = choice.clone();
+        let (started, watching) = channel();
+        let (address, asked) = serve_status(move |path| {
+            if path == asked_at {
+                watching.recv().unwrap();
+                viewer.set(Quality::Lines(360));
+            }
+            match path {
+                "/high.m3u8" => (200, whole("high")),
+                "/low.m3u8" => (200, whole("low")),
+                "/low-1.ts" => (status, b"low-1.ts".to_vec()),
+                path => (200, two_qualities(path).unwrap_or_else(|| path.as_bytes()[1..].to_vec())),
+            }
+        });
+        let (mut stream, _stop) = watch_high(&format!("{address}/master-{bandwidth}"), &choice);
+        started.send(()).unwrap();
+        // The next one is asked for once the first is in its place.
+        wait_for(&asked, if low == now { "/low-2.ts" } else { "/low-4.ts" });
+        assert_eq!(read_section(&mut stream), high, "{asked_at} {bandwidth} {status}");
+        assert!(stream.next_section());
+        assert_eq!(read_section(&mut stream), low, "{asked_at} {bandwidth} {status}");
+        assert!(!stream.next_section());
+    }
+}
+
+#[test]
+fn a_replacement_that_comes_late_goes_to_the_next_place() {
+    let (late, comes_late) = channel();
+    let (go_on, taken) = channel();
+    let (address, asked) = serve_status(move |path| {
+        let body = match path {
+            "/high.m3u8" => whole("high"),
+            "/low.m3u8" => whole("low"),
+            "/low-1.ts" => {
+                late.send(()).unwrap();
+                taken.recv().unwrap();
+                b"low-1.ts".to_vec()
+            }
+            path => two_qualities(path).unwrap_or_else(|| path.as_bytes()[1..].to_vec()),
+        };
+        (200, body)
+    });
+    let choice = QualityChoice::default();
+    let (mut stream, _stop) = watch_high(&format!("{address}/master-100"), &choice);
+    wait_for(&asked, "/high-4.ts");
+    choice.set(Quality::Lines(360));
+    // The demuxer reads on into the second segment while its replacement
+    // is on its way.
+    comes_late.recv_timeout(Duration::from_secs(5)).expect("the replacement asked for");
+    assert_eq!(read(&mut stream, 9), "igh-0.tsh");
+    go_on.send(()).unwrap();
+    wait_for(&asked, "/low-3.ts");
+    assert_eq!(read_section(&mut stream), "igh-1.ts");
+    assert!(stream.next_section());
+    assert_eq!(read_section(&mut stream), "low-2.tslow-3.tslow-4.tslow-5.ts");
+}
+
+#[test]
+fn a_quality_asked_for_between_reloads_does_not_wait_for_the_next() {
+    // A live playlist, reloaded after 10 s: three segments from its edge,
+    // the second and the third wait. Each variant numbers its own way.
+    let live = |variant: &str, first: u32| {
+        let segments: String = (0..4).map(|i| format!("#EXTINF:10,\n{variant}-{i}.ts\n")).collect();
+        format!("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:{first}\n{segments}").into_bytes()
+    };
+    let (address, asked) = serve_status(move |path| match path {
+        "/high.m3u8" => (200, live("high", 100)),
+        "/low.m3u8" => (200, live("low", 500)),
+        path => (200, two_qualities(path).unwrap_or_else(|| path.as_bytes()[1..].to_vec())),
+    });
+    let choice = QualityChoice::default();
+    let (mut stream, stop) = watch_high(&format!("{address}/master-100"), &choice);
+    wait_for(&asked, "/high-3.ts");
+    choice.set(Quality::Lines(360));
+    wait_for(&asked, "/low-3.ts");
+    assert_eq!(read_section(&mut stream), "igh-1.ts");
+    assert!(stream.next_section());
+    assert_eq!(read(&mut stream, 16), "low-2.tslow-3.ts");
+    stop.set();
+}
+
 #[test]
 fn a_failing_playlist_can_be_left_before_the_first_segment() {
-    use crate::live::Quality;
     for manual in [false, true] {
         let choice = QualityChoice::default();
         let viewer = choice.clone();

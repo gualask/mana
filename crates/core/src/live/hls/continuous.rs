@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 use super::downloader::{Downloader, Failure};
-use super::stream::{self, Chunk, HlsStream, Sender, Stop};
+use super::stream::{self, HlsStream, Piece, Sender, Stop};
 use super::ts;
 use crate::live::Interruption;
 use crate::log::log;
@@ -90,7 +90,7 @@ fn read(
         if section > 0 {
             log!("ts: connected again, section {section}");
         }
-        if sender.send(Chunk::Section(section)).is_err() {
+        if sender.send(Piece { section: Some(section), bytes: Vec::new() }).is_err() {
             return Ok(());
         }
         let Some(reason) = pass_on(body, url, sender, stop) else { return Ok(()) };
@@ -129,7 +129,7 @@ fn pass_on(mut body: Body, url: &Url, sender: &Sender, stop: &Stop) -> Option<St
         };
         tables.trim(&mut chunk);
         let ready = margin.pass(chunk, broken.is_some());
-        if !ready.into_iter().all(|chunk| sender.send(Chunk::Bytes(chunk)).is_ok()) {
+        if !ready.into_iter().all(|bytes| sender.send(Piece { section: None, bytes }).is_ok()) {
             return None;
         }
         if broken.is_some() {
