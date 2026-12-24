@@ -11,10 +11,11 @@ pub(in crate::live) mod playlist;
 mod position;
 mod progress;
 mod segment;
+mod stop;
 mod stream;
 mod ts;
 
 #[cfg(target_arch = "arm")]
 pub use decrypt::assume_aes_instructions;
 pub use download::{Live, Patience};
-pub use stream::Stop;
+pub use stop::Stop;

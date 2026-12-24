@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 use super::downloader::{Downloader, Failure};
-use super::stream::{self, HlsStream, Piece, Sender, Stop};
+use super::stop::Stop;
+use super::stream::{self, HlsStream, Piece, Sender};
 use super::ts;
 use crate::live::Interruption;
 use crate::log::log;

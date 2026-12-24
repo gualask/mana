@@ -7,7 +7,7 @@ use super::failure::Failures;
 use super::{Downloader, Failure};
 use crate::live::Interruption;
 use crate::live::hls::download::Patience;
-use crate::live::hls::stream::Stop;
+use crate::live::hls::stop::Stop;
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 
