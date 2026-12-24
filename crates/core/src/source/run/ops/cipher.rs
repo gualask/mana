@@ -9,6 +9,9 @@ use cbc::cipher::{BlockModeDecrypt, KeyIvInit, StreamCipher, block_padding::Pkcs
 
 use crate::source::Mode;
 
+/// The block of AES, whatever the key, in bytes.
+const BLOCK: usize = 16;
+
 macro_rules! by_key {
     ($key:expr, $cipher:ident => $body:expr) => {
         match $key.len() {
@@ -43,6 +46,10 @@ pub fn decrypt(mode: Mode, key: &[u8], iv: &[u8], data: &[u8], aad: Option<&[u8]
         Mode::Ctr => ctr(key, iv, data),
         Mode::Cbc => by_key!(key, C => {
             let decryptor = cbc::Decryptor::<C>::new_from_slices(key, iv).map_err(|e| e.to_string())?;
+            // The crate has one error for a wrong length and for a wrong padding.
+            if data.is_empty() || !data.len().is_multiple_of(BLOCK) {
+                return Err(format!("CBC data of {} bytes, whole blocks of {BLOCK} are needed", data.len()));
+            }
             let mut buffer = data.to_vec();
             let plain = decryptor.decrypt_padded::<Pkcs7>(&mut buffer).map_err(|_| "CBC padding wrong".to_string())?;
             Ok(plain.to_vec())
@@ -58,4 +65,22 @@ pub fn ctr(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
         cipher.apply_keystream(&mut out);
         Ok(out)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cbc_tells_data_cut_short_from_a_wrong_key() {
+        use cbc::cipher::BlockModeEncrypt;
+        let (key, iv) = ([7; 32], [9; BLOCK]);
+        let encryptor = cbc::Encryptor::<Aes256>::new(&key.into(), &iv.into());
+        let data = encryptor.encrypt_padded::<Pkcs7>(&mut [b'a'; 2 * BLOCK], 20).unwrap().to_vec();
+        assert_eq!(decrypt(Mode::Cbc, &key, &iv, &data, None).unwrap(), [b'a'; 20]);
+        let cut = decrypt(Mode::Cbc, &key, &iv, &data[..31], None).unwrap_err();
+        assert_eq!(cut, "CBC data of 31 bytes, whole blocks of 16 are needed");
+        assert!(decrypt(Mode::Cbc, &key, &iv, &[], None).is_err());
+        assert_eq!(decrypt(Mode::Cbc, &[8; 32], &iv, &data, None).unwrap_err(), "CBC padding wrong");
+    }
 }

@@ -54,7 +54,7 @@ fn assume_from_environment() {
 }
 
 #[test]
-fn agrees_with_the_aes_crate_on_any_length_and_refuses_bad_padding() {
+fn agrees_with_the_aes_crate_on_any_number_of_blocks() {
     assume_from_environment();
     for blocks in 1..=40 {
         let key: [u8; 16] = noise(blocks as u32, 16).try_into().unwrap();
@@ -79,6 +79,20 @@ fn agrees_with_the_aes_crate_on_any_length_and_refuses_bad_padding() {
         decrypt(&key, &iv, &mut data).unwrap();
         assert_eq!(data, plain, "{count} bytes of padding");
     }
-    assert!(decrypt(&[0; 16], &[0; 16], &mut vec![0; 15]).is_err());
-    assert!(decrypt(&[0; 16], &[0; 16], &mut Vec::new()).is_err());
+}
+
+#[test]
+fn a_segment_cut_short_is_told_from_a_wrong_key() {
+    assume_from_environment();
+    let mut data = {
+        use aes::cipher::{BlockModeEncrypt, KeyIvInit};
+        let encryptor = cbc::Encryptor::<aes::Aes128>::new(&[7; 16].into(), &[9; 16].into());
+        encryptor.encrypt_padded::<Pkcs7>(&mut [1; 3 * BLOCK], 2 * BLOCK).unwrap().to_vec()
+    };
+    for length in [0, 1, BLOCK - 1, BLOCK + 1, 3 * BLOCK - 1] {
+        assert_eq!(decrypt(&[7; 16], &[9; 16], &mut data[..length].to_vec()), Err(Error::Length), "{length} bytes");
+    }
+    assert_eq!(decrypt(&[8; 16], &[9; 16], &mut data.clone()), Err(Error::Padding));
+    decrypt(&[7; 16], &[9; 16], &mut data).unwrap();
+    assert_eq!(data, [1; 2 * BLOCK]);
 }

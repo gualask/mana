@@ -38,18 +38,20 @@ pub enum Error {
 
 /// Decrypts `data` in place and removes its padding.
 pub(super) fn decrypt(key: &Key, iv: &[u8; BLOCK], data: &mut Vec<u8>) -> Result<(), Error> {
+    // Here, for both ways below: the aes crate has one error for a wrong
+    // length and for a wrong padding.
+    if data.is_empty() || !data.len().is_multiple_of(BLOCK) {
+        return Err(Error::Length);
+    }
     #[cfg(target_arch = "arm")]
     if armv8::assumed() {
-        if data.is_empty() || !data.len().is_multiple_of(BLOCK) {
-            return Err(Error::Length);
-        }
         armv8::decrypt(key, iv, data);
         return unpad(data);
     }
     software(key, iv, data)
 }
 
-/// As `decrypt`, with the aes crate.
+/// As `decrypt`, with the aes crate, on whole blocks.
 pub(super) fn software(key: &Key, iv: &[u8; BLOCK], data: &mut Vec<u8>) -> Result<(), Error> {
     let length = cbc::Decryptor::<aes::Aes128>::new(key.into(), iv.into())
         .decrypt_padded::<Pkcs7>(data)
