@@ -47,10 +47,10 @@ pub(super) fn run(
             let given = input.iter().map(|(k, t)| Ok((k.clone(), scope.fill(t)?))).collect::<Result<_, String>>();
             engine.call(at, recipe, given.map_err(changed)?)
         }
-        Operation::Stream { url, headers, format } => {
+        Operation::Stream { url, headers } => {
             let url = Url::parse(&scope.text(url).map_err(changed)?).map_err(|e| changed(format!("not a URL: {e}")))?;
             let headers = engine.headers(headers.as_ref(), &scope).map_err(changed)?;
-            Ok(Value::Stream(Resolved { url, headers, format: format.clone() }))
+            Ok(Value::Stream(Resolved { url, headers }))
         }
         other => pure(other, &scope).map_err(changed),
     }

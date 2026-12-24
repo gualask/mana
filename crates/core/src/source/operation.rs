@@ -64,7 +64,7 @@ pub enum Operation {
     /// Runs a recipe with `input` as its inputs; gives its result.
     Call { recipe: String, input: BTreeMap<String, Template> },
     /// The media to play: the end of a resolution.
-    Stream { url: Template, headers: Option<Headers>, format: Option<String> },
+    Stream { url: Template, headers: Option<Headers> },
     /// A new candidate, routed again.
     Next { candidate: BTreeMap<String, Template> },
 }

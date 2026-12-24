@@ -866,13 +866,6 @@
             },
             "headers": {
               "$ref": "#/$defs/headers"
-            },
-            "format": {
-              "enum": [
-                "hls",
-                "dash",
-                "progressive"
-              ]
             }
           },
           "required": [

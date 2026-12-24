@@ -70,8 +70,6 @@ pub struct Resolved {
     pub url: Url,
     /// For manifests, keys and segments.
     pub headers: Vec<(String, String)>,
-    /// `hls`, `dash` or `progressive`, as the source declares: a hint.
-    pub format: Option<String>,
 }
 
 /// A request answered, as the caller makes it.
@@ -177,7 +175,7 @@ impl<'a> Engine<'a> {
         let steps = BTreeMap::new();
         let scope = Scope { inputs: &inputs, steps: &steps, entry: None };
         let headers = self.headers(headers, &scope).map_err(|detail| Failure::changed(at, detail))?;
-        Ok(Resolved { url, headers, format: None })
+        Ok(Resolved { url, headers })
     }
 
     fn inputs(&self, item: Option<&Item>, candidate: Option<&Candidate>) -> BTreeMap<String, Value> {

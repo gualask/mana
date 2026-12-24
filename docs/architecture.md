@@ -71,9 +71,9 @@ existing Rust signatures.
 | `Failure` | Structured code, phase, source/stream, optional HTTP status, diagnostic context without tokens |
 
 An iframe is an input to resolve; it is not handed to the decoder as an HLS
-stream. The format declared by the provider stays a hint until the response
-is checked. Missing metadata stays absent: language, quality, availability or
-expiry are not invented.
+stream. What the media is comes from the response itself, not from a format
+the provider declares. Missing metadata stays absent: language, quality,
+availability or expiry are not invented.
 
 A provider's internal structure stays in its opaque context. The UI knows
 only these models and the outcomes of the operations.
