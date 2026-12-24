@@ -25,8 +25,8 @@ const QUEUED_CHUNKS: usize = 128;
 /// How much of each answer is gathered before the demuxer gets any: a
 /// margin against the network slowing down, as an HLS live stream has in
 /// the segments it starts behind the live edge. Media3 starts with 2.5 s;
-/// with the 1.5 s the feeder sends ahead this is 4.5 s, near the 6 s of
-/// the lab's HLS channels.
+/// with what the feeder sends ahead besides, this comes near the 6 s of the
+/// lab's HLS channels.
 const START_MARGIN: Duration = Duration::from_secs(3);
 /// Bytes dropped at most while waiting for the program tables: about 8 s
 /// of a 4 Mbit/s channel, longer than a segment of an HLS restream.

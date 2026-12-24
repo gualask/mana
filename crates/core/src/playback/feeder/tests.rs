@@ -146,7 +146,7 @@ fn a_decoder_short_of_data_pauses_until_it_has_the_lead_again() {
         feeder.pause_if_running_dry();
         feeder.pause_if_running_dry();
         assert_eq!(fed.lock().unwrap().pauses, [true]);
-        // Data again: paused until the frames fill the 1.5 s lead.
+        // Data again: paused until the frames fill the lead.
         let lead_frames = LEAD_US / FRAME_US;
         for frame in 1..=lead_frames {
             assert!(feeder.feed_video(b"au", 0, Some(frame * FRAME_US), Some(frame * FRAME_US), false)?);

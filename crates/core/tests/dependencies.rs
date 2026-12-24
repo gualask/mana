@@ -39,6 +39,7 @@ const APPS: &[&str] = &[
     "playback::VideoCodec",
     "playback::AudioCodec",
     "playback::Settings",
+    "playback::FED_AHEAD",
     "source::Selection",
 ];
 

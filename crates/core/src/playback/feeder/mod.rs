@@ -28,6 +28,9 @@ const LEAD_US: i64 = 1_500_000;
 /// the same time comes later in the stream: as long as MPEG-TS lets HEVC
 /// data wait for its decoding.
 const MAX_SKEW_US: i64 = 10_000_000;
+/// How far ahead of what it presents a backend is fed at most: the room it
+/// needs for each track, as data it refuses for STUCK_AFTER ends playback.
+pub const FED_AHEAD: Duration = Duration::from_micros((LEAD_US + MAX_SKEW_US) as u64);
 const RETRY_SLEEP: Duration = Duration::from_millis(5);
 const MAX_WAIT_SLICE: Duration = Duration::from_millis(20);
 /// A decoder that refuses data for this long is treated as stuck.

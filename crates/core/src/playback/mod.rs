@@ -14,6 +14,7 @@ mod silence;
 pub mod timeline;
 
 pub use demux::{AudioCodec, Formats, VideoCodec};
+pub use feeder::FED_AHEAD;
 pub use settings::Settings;
 
 use crate::language::{Language, Localized, display_in_english};
@@ -25,8 +26,9 @@ pub trait Backend {
     /// Loads the decoder for `formats`; playback starts while feeding.
     fn load(&mut self, formats: &Formats) -> Result<(), BackendError>;
 
-    /// Hands over one access unit to present at `pts_ns`. False when the
-    /// decoder's buffer is full and the caller must retry.
+    /// Hands over one access unit to present at `pts_ns`, at most FED_AHEAD
+    /// past what it presents. False when the decoder's buffer is full and
+    /// the caller must retry.
     fn feed_video(&mut self, data: &[u8], pts_ns: i64) -> Result<bool, BackendError>;
 
     /// As `feed_video`, for one audio frame.

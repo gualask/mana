@@ -8,17 +8,15 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use mana_core::playback::AudioCodec;
 use mana_core::playback::ffmpeg::decoder::Decoder;
 
+use super::ROOM;
 use super::clock::Clock;
 
-/// Audio queued beyond this many seconds is refused until the output takes
-/// it: past the 11.5 s the feeder goes ahead at most.
-const MAX_QUEUED_S: u32 = 12;
 /// The volume's steps, in percent.
 const VOLUME_STEP: i32 = 10;
 
@@ -111,7 +109,8 @@ impl Audio {
     /// Decodes one frame into the queue; false when the queue is full and
     /// the frame must come again.
     pub fn feed(&mut self, data: &[u8], pts_ns: i64) -> Result<bool, String> {
-        if self.queue.lock().unwrap().frames > (MAX_QUEUED_S * self.rate) as usize {
+        let queued = Duration::from_secs_f64(self.queue.lock().unwrap().frames as f64 / f64::from(self.rate));
+        if queued > ROOM {
             return Ok(false);
         }
         while !self.decoder.send(data, pts_ns)? {
@@ -192,8 +191,6 @@ fn mix(queue: &mut Queue, out: &mut [f32], channels: usize, frame_ns: i64, gain:
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]

@@ -11,9 +11,10 @@ mod screen;
 mod video;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use mana_core::log::log;
-use mana_core::playback::{Backend, BackendError, Formats, OpenBackend};
+use mana_core::playback::{Backend, BackendError, FED_AHEAD, Formats, OpenBackend};
 use rune::NativeSurface;
 
 use audio::Audio;
@@ -22,6 +23,10 @@ use video::Video;
 
 pub use audio::Volume;
 pub use screen::Screen;
+
+/// What each track queues before it refuses more: all it is fed ahead, and
+/// the time its output takes to start.
+const ROOM: Duration = FED_AHEAD.saturating_add(Duration::from_millis(500));
 
 /// A new backend showing on `surface`, which reaches the screen with the
 /// delay `screen` measures, for each decoder the feeder loads, its audio at

@@ -14,13 +14,14 @@ use mana_core::playback::VideoCodec;
 use mana_core::playback::ffmpeg::decoder::{Decoder, Picture};
 use rune::NativeSurface;
 
+use super::ROOM;
 use super::clock::{Clock, nanos};
 use super::pictures::Pictures;
 use super::screen::Screen;
 
-/// Access units queued before the feeder must retry: 12 s at 60 fps, past
-/// the 11.5 s the feeder goes ahead at most.
-const QUEUE: usize = 720;
+/// Access units queued before the feeder must retry: ROOM of them at
+/// 60 fps, the most a channel has.
+const QUEUE: usize = ROOM.as_millis() as usize * 60 / 1000;
 /// A picture this late is dropped.
 const LATE: Duration = Duration::from_millis(100);
 /// Waits are cut in slices this long, to notice a stop.
