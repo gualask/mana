@@ -221,14 +221,14 @@ impl Client {
     /// when `first`, not after a redirect, and the client's only to the
     /// origins its source names.
     fn headers_for<'a>(&'a self, url: &Url, own: &'a [(String, String)], first: bool) -> Vec<(&'a str, &'a str)> {
-        let named = self.credentials_for.contains(&url.origin());
+        let named = first && self.credentials_for.contains(&url.origin());
+        let of_client = self.headers.iter().map(|header| (header, named));
+        let of_request = own.iter().map(|header| (header, first));
         let mut headers = vec![("User-Agent", USER_AGENT)];
-        for (list, trusted) in [(self.headers.as_slice(), first && named), (own, first)] {
-            for (name, value) in list {
-                if trusted || !CREDENTIALS.iter().any(|c| c.eq_ignore_ascii_case(name)) {
-                    headers.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
-                    headers.push((name, value));
-                }
+        for ((name, value), trusted) in of_client.chain(of_request) {
+            if trusted || !CREDENTIALS.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+                headers.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
+                headers.push((name, value));
             }
         }
         headers
