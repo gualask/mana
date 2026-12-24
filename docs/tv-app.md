@@ -129,8 +129,9 @@ carry tokens. The log writes only what happens rarely: starts, errors,
 variant changes and the first segment of each opening with size and time.
 With `debug = true` it also writes what repeats during viewing, that is the
 position every second, the sections, the decoder events and the keys
-([log.rs](../crates/core/src/log.rs)); it is kept in RAM, reset at every
-start and emptied beyond 4 MB.
+([log.rs](../crates/core/src/log.rs)); it is kept in RAM and reset at every
+start. Beyond 4 MB, which LG's library reaches in three minutes on some
+streams, only the app's own lines stay.
 
 ## Language
 
