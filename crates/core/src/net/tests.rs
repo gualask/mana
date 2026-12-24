@@ -116,11 +116,14 @@ fn credentials_go_only_to_the_origins_the_source_names() {
     assert!(!has(&at_other, "cookie:") && !has(&at_other, "authorization:"));
 }
 
+/// The connections a server had and the requests it read.
+type Seen = Arc<std::sync::Mutex<(usize, Vec<String>)>>;
+
 /// Answers each request on a local port, all on the connection it came
 /// with, with the status and the `Location` that `answer` gives for its
 /// path; records the request lines and, after them, the headers of
 /// `CREDENTIALS`, and counts the connections.
-fn redirecting(answer: fn(&str) -> (u16, &'static str)) -> (Url, Arc<std::sync::Mutex<(usize, Vec<String>)>>) {
+fn redirecting(answer: fn(&str) -> (u16, &'static str)) -> (Url, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     let seen = Arc::new(std::sync::Mutex::new((0, Vec::new())));

@@ -63,6 +63,7 @@ impl Agent {
             (_, None) => prepared(self.0.get(url), headers, within).call(),
         };
         answer.map(Answer).map_err(|error| match error {
+            // In the system's own words, without the `io: ` ureq puts before.
             ureq::Error::Io(error) => error.to_string(),
             error => error.to_string(),
         })
