@@ -16,6 +16,21 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
 
+# Tuned for disk use first: a round of tests and clippy takes 1.3 GB of
+# `target/` instead of 4.1, and changes to the code add nothing to it, at the
+# cost of slower builds.
+[profile.dev]
+# File and line in backtraces, without full debug info.
+debug = "line-tables-only"
+# Incremental caches grow with every change and are never pruned.
+incremental = false
+
+[profile.dev.package."*"]
+# Dependencies carry no debug info, and are lightly optimized: smaller
+# artifacts and a faster dev app, built once.
+debug = false
+opt-level = 1
+
 [profile.release]
 opt-level = 3
 lto = true
