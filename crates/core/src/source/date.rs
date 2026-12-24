@@ -1,5 +1,5 @@
-//! Dates as sources write them, made instants: the `date` operation, and
-//! the reading of its RFC 3339 result for whoever shows it.
+//! Dates as sources write them, made instants, and the reading of the
+//! RFC 3339 they are given as, for whoever shows it.
 
 /// The seconds an offset as `+08:00`, `-05:30` or `Z` adds to UTC.
 pub fn offset(zone: &str) -> Option<i64> {

@@ -1,7 +1,7 @@
 //! The local time, for the times of events: what the system's time zone
 //! says (`clock.c`, as Rust's standard library gives no local time), and
 //! how the screens write an event's time; instants written as RFC 3339,
-//! as the sources' `date` operation gives them.
+//! as the dates of a source are given.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

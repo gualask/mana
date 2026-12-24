@@ -111,10 +111,9 @@ There is no conditional between steps: choices live only in routes.
 | `nextflight` | text → JSON | `from`, `key`: the value after `"key":` in the payloads pushed to `self.__next_f` |
 | `protobuf` | bytes → record (field number → values; an absent field is an empty list, as in Protobuf) | `from` |
 | `text.match` | text → text | `from`, `pattern` (one group) |
-| `list.map` | list → list | `list`; `item` (each field a template, `{ from, pattern }`, or `{ from, format, zone }` as `date` reads it), or `call` and `input` to make each entry the result of a recipe (`{item}` is the entry); `where` (fields equal to templates); `present` (fields there and not empty); `except` (paths into the entry, `.` between names as after `{item.`, with the value that leaves it out: `{ "4.0" = "10000" }` leaves out a finished event, and keeps one without the value); an entry the mapping cannot read (a field missing, a recipe failing on its data) is left out, and the step fails only when every entry is |
+| `list.map` | list → list | `list`; `item` (each field a template, `{ from, pattern }`, or `{ from, format, zone }` for a date), or `call` and `input` to make each entry the result of a recipe (`{item}` is the entry); `where` (fields equal to templates); `present` (fields there and not empty); `except` (paths into the entry, `.` between names as after `{item.`, with the value that leaves it out: `{ "4.0" = "10000" }` leaves out a finished event, and keeps one without the value); an entry the mapping cannot read (a field missing, a recipe failing on its data) is left out, and the step fails only when every entry is |
 | `text` | → text | `template` |
 | `record` | → item fields | `fields`, each as an `item` field of `list.map`: the record a recipe gives for each entry of `list.map` with `call`, when its fields are nested deeper than a template over the entry reaches |
-| `date` | text → text | `from`, `format` (`%Y %m %d %H %M %S` and text, or `unix`, `unix_ms`), `zone` (`+08:00`, UTC when absent): the instant as RFC 3339 in UTC, as an item's `starts_at` |
 | `url.param` | text → text (decoded) | `from`, `name` |
 | `url.query_after` | text → text (raw, to the end) | `from`, `name` |
 | `url.set` | text → text | `from`, `name`, `value`: one query parameter set, the others kept |
@@ -130,6 +129,11 @@ There is no conditional between steps: choices live only in routes.
 | `call` | → the recipe's result | `recipe`, `input` (the recipe's `inputs`) |
 | `stream` | → stream | `url`, `headers` |
 | `next` | → next candidate | `candidate` (a table: a flat `id` would be the step's) |
+
+A field for a date reads the text of `from` in `format`, made of
+`%Y %m %d %H %M %S` and text, or `unix`, `unix_ms`, at the offset `zone`
+(`+08:00`, UTC when absent), and gives the instant as RFC 3339 in UTC, as an
+item's `starts_at` must be.
 
 The vocabulary was checked on 23 November with a throwaway interpreter, to
 six seconds of video and audio decoded by FFmpeg with the stream's

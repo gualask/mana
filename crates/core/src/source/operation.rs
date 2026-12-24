@@ -40,10 +40,6 @@ pub enum Operation {
     UrlParam { from: Template, name: String },
     /// The query after `name=`, as it is, to its end.
     UrlQueryAfter { from: Template, name: String },
-    /// A date as the source writes it, in `format` (`%Y %m %d %H %M %S` and
-    /// text), at the UTC offset `zone` (`+08:00`), as an instant: RFC 3339
-    /// in UTC, `2026-11-23T12:30:00Z`. `unix` and `unix_ms` read numbers.
-    Date { from: Template, format: String, zone: String },
     /// The URL with its query parameter `name` set to `value`, the others kept.
     UrlSet { from: Template, name: String, value: Template },
     Base64Decode { from: Template, alphabet: Alphabet },
@@ -104,13 +100,16 @@ pub enum Mapping {
     Call { recipe: String, input: BTreeMap<String, Template> },
 }
 
-/// A field of `list.map`: a template, a group of a pattern applied to it,
-/// or a date read as the `date` operation reads it.
+/// A field of `list.map` or of `record`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Field {
     Value(Template),
+    /// The group of `pattern`'s first match.
     Match { from: Template, pattern: String },
-    Date { from: Template, format: String, zone: String },
+    /// A date as the source writes it, in `format` (`%Y %m %d %H %M %S` and
+    /// text), `offset` seconds ahead of UTC, as an instant: RFC 3339 in
+    /// UTC, `2026-11-23T12:30:00Z`. `unix` and `unix_ms` read numbers.
+    Date { from: Template, format: String, offset: i64 },
 }
 
 /// What a value is, as far as it can be known before running: what a step
@@ -190,7 +189,7 @@ impl Operation {
             Self::Next { .. } => Kind::Next,
             Self::HtmlAttr { .. } | Self::TextMatch { .. } | Self::Text { .. } | Self::UrlParam { .. } => Kind::Text,
             Self::UrlQueryAfter { .. } | Self::UrlSet { .. } | Self::Base64Encode { .. } | Self::HexEncode { .. } => Kind::Text,
-            Self::Rot47 { .. } | Self::Rot13 { .. } | Self::Utf8Decode { .. } | Self::Md5 { .. } | Self::Date { .. } => Kind::Text,
+            Self::Rot47 { .. } | Self::Rot13 { .. } | Self::Utf8Decode { .. } | Self::Md5 { .. } => Kind::Text,
         }
     }
 
@@ -217,7 +216,6 @@ impl Operation {
             Self::Protobuf { from } | Self::Base64Encode { from, .. } | Self::HexEncode { from } => vec![("from", from, Bytes)],
             Self::ListMap { list, .. } => vec![("list", list, List)],
             Self::Text { template } => vec![("template", template, Text)],
-            Self::Date { from, .. } => vec![("from", from, Text)],
             Self::UrlParam { from, .. } | Self::UrlQueryAfter { from, .. } => vec![("from", from, Text)],
             Self::UrlSet { from, value, .. } => vec![("from", from, Text), ("value", value, Text)],
             Self::Base64Decode { from, .. } | Self::HexDecode { from } => vec![("from", from, Text)],

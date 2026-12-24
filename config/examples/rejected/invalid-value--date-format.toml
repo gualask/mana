@@ -1,0 +1,13 @@
+# A date's format needs the year, the month and the day.
+id = "rejected"
+name = "A case to reject"
+
+[[resolve.steps]]
+id = "event"
+op = "record"
+fields = { starts_at = { from = "{input.item.title}", format = "%H:%M" } }
+
+[[resolve.steps]]
+id = "stream"
+op = "stream"
+url = "http://127.0.0.1:8783/public/master.m3u8"

@@ -13,7 +13,8 @@ use formats::{html_attributes, m3u, nextflight, protobuf};
 
 use super::value::{Scope, Value};
 use super::{Engine, Failure, Request, Resolved};
-use crate::source::{Alphabet, Field, Method, Operation};
+use crate::clock::rfc3339;
+use crate::source::{Alphabet, Field, Method, Operation, date};
 
 /// The value `operation` gives, at `at`.
 pub(super) fn run(
@@ -80,7 +81,6 @@ fn pure(operation: &Operation, scope: &Scope) -> Result<Value, String> {
         Operation::TextMatch { from, pattern } => Value::Text(group(pattern, &scope.text(from)?)?),
         Operation::Text { template } => Value::Text(scope.text(template)?),
         Operation::Record { fields } => Value::Record(record(fields, scope)?),
-        Operation::Date { from, format, zone } => Value::Text(date(&scope.text(from)?, format, zone)?),
         Operation::UrlParam { from, name } => {
             let url = scope.url(from)?;
             let found = url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
@@ -139,13 +139,6 @@ fn pure(operation: &Operation, scope: &Scope) -> Result<Value, String> {
     })
 }
 
-/// `text` in `format` at the offset `zone`, as RFC 3339 in UTC; format and
-/// zone are checked before a source is used.
-fn date(text: &str, format: &str, zone: &str) -> Result<String, String> {
-    let offset = crate::source::date::offset(zone).unwrap_or(0);
-    Ok(crate::clock::rfc3339(crate::source::date::parse(text, format, offset)?))
-}
-
 fn texts(found: Vec<String>) -> Value {
     Value::List(found.into_iter().map(Value::Text).collect())
 }
@@ -158,7 +151,7 @@ pub(super) fn record(fields: &BTreeMap<String, Field>, scope: &Scope) -> Result<
         let text = match field {
             Field::Value(template) => scope.text(template)?,
             Field::Match { from, pattern } => group(pattern, &scope.text(from)?)?,
-            Field::Date { from, format, zone } => date(&scope.text(from)?, format, zone)?,
+            Field::Date { from, format, offset } => rfc3339(date::parse(&scope.text(from)?, format, *offset)?),
         };
         record.insert(name.clone(), Value::Text(text));
     }

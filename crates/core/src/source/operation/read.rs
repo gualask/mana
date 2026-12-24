@@ -58,15 +58,6 @@ impl Operation {
                 let table = f.table("fields")?.ok_or_else(|| f.missing("fields"))?;
                 Self::Record { fields: fields_of(&format!("{at}.fields"), table)? }
             }
-            "date" => {
-                let f = fields(&["from", "format", "zone"])?;
-                let format = f.required_text("format")?;
-                let zone = date_zone(&f)?;
-                if let Err(detail) = date::check_format(&format) {
-                    return Err(f.invalid("format", &detail));
-                }
-                Self::Date { from: f.required_template("from")?, format, zone }
-            }
             "url.param" | "url.query_after" => {
                 let f = fields(&["from", "name"])?;
                 let (from, name) = (f.required_template("from")?, f.required_text("name")?);
@@ -158,9 +149,9 @@ fn field(at: &str, name: &str, value: &Value) -> Result<Field, Error> {
             match (f.text("pattern")?, f.text("format")?) {
                 (Some(pattern), None) if f.get("zone").is_none() => Ok(Field::Match { from, pattern }),
                 (None, Some(format)) => {
-                    let zone = date_zone(&f)?;
+                    let offset = zone_offset(&f)?;
                     date::check_format(&format).map_err(|detail| f.invalid("format", &detail))?;
-                    Ok(Field::Date { from, format, zone })
+                    Ok(Field::Date { from, format, offset })
                 }
                 _ => Err(Error::OneOf { at: format!("{at}.{name}"), choices: "`pattern`, `format` with its `zone`".into() }),
             }
@@ -169,11 +160,8 @@ fn field(at: &str, name: &str, value: &Value) -> Result<Field, Error> {
     }
 }
 
-/// The `zone` of a date, UTC when not given.
-fn date_zone(f: &Fields) -> Result<String, Error> {
-    let zone = f.text("zone")?.unwrap_or_else(|| "+00:00".into());
-    match date::offset(&zone) {
-        Some(_) => Ok(zone),
-        None => Err(f.invalid("zone", "an offset as `+08:00` or `-05:30`")),
-    }
+/// The seconds the `zone` of a date is ahead of UTC, none when not given.
+fn zone_offset(f: &Fields) -> Result<i64, Error> {
+    let Some(zone) = f.text("zone")? else { return Ok(0) };
+    date::offset(&zone).ok_or_else(|| f.invalid("zone", "an offset as `+08:00` or `-05:30`"))
 }

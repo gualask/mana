@@ -62,8 +62,8 @@ pub struct Item {
 
 impl Item {
     /// When the event starts, in seconds since 1970: its `starts_at`, an
-    /// instant as the `date` operation gives it; None for a channel, or a
-    /// field that is not one.
+    /// instant as a date's field gives it; None for a channel, or a field
+    /// that is not one.
     pub fn starts_at(&self) -> Option<i64> {
         self.fields.get("starts_at").and_then(|at| date::instant(at))
     }
