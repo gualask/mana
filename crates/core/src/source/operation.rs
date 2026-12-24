@@ -64,7 +64,7 @@ pub enum Operation {
     /// Runs a recipe with `input` as its inputs; gives its result.
     Call { recipe: String, input: BTreeMap<String, Template> },
     /// The media to play: the end of a resolution.
-    Stream { url: Template, headers: Option<Headers>, format: Option<String>, expires_at: Option<Template> },
+    Stream { url: Template, headers: Option<Headers>, format: Option<String> },
     /// A new candidate, routed again.
     Next { candidate: BTreeMap<String, Template> },
 }
@@ -232,11 +232,7 @@ impl Operation {
             Self::AesEncrypt { key, iv, data } => vec![("key", key, Data), ("iv", iv, Data), ("data", data, Data)],
             Self::Call { input, .. } => input.values().map(|t| ("input", t, Any)).collect(),
             Self::Record { .. } => Vec::new(),
-            Self::Stream { url, expires_at, .. } => {
-                let mut p = vec![("url", url, Text)];
-                p.extend(expires_at.iter().map(|t| ("expires_at", t, Text)));
-                p
-            }
+            Self::Stream { url, .. } => vec![("url", url, Text)],
             Self::Next { candidate } => candidate.values().map(|t| ("candidate", t, Text)).collect(),
         };
         if let Self::Http { headers: Some(Headers::Table(headers)), .. } | Self::Stream { headers: Some(Headers::Table(headers)), .. } = self {

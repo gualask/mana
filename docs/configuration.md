@@ -63,7 +63,7 @@ the file; `resolve` may instead hold `routes`.
 |---|---|
 | Item | `id`, `title`; `group`, `logo`, `starts_at` when known; other text fields for the next flows |
 | Candidate | `id`; `label`, `language`, `quality` when known; other text fields (`url`, `type`…) |
-| Stream | `url`; `headers` for manifests, keys and segments; `format` as a hint (`hls`, `dash`, `progressive`); `expires_at` when known |
+| Stream | `url`; `headers` for manifests, keys and segments; `format` as a hint (`hls`, `dash`, `progressive`) |
 | Next | a new candidate, with at least `id` and `url`, routed again |
 
 A source with a `catalogue` gives its items as channels or events: a "Rai"
@@ -128,7 +128,7 @@ There is no conditional between steps: choices live only in routes.
 | `aes.decrypt` | bytes → bytes | `mode` (`gcm`, `ctr`, `cbc`), `key` and `iv` (bytes, or text as UTF-8), `data`, `aad` (gcm) |
 | `aes.encrypt` | bytes → bytes | `mode` (`ctr`), `key`, `iv`, `data` |
 | `call` | → the recipe's result | `recipe`, `input` (the recipe's `inputs`) |
-| `stream` | → stream | `url`, `headers`, `format`, `expires_at` |
+| `stream` | → stream | `url`, `headers`, `format` |
 | `next` | → next candidate | `candidate` (a table: a flat `id` would be the step's) |
 
 The vocabulary was checked on 23 November with a throwaway interpreter, to

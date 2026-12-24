@@ -118,14 +118,9 @@ impl Operation {
                 Self::Call { recipe: f.required_text("recipe")?, input: f.templates("input")? }
             }
             "stream" => {
-                let f = fields(&["url", "headers", "format", "expires_at"])?;
+                let f = fields(&["url", "headers", "format"])?;
                 let format = f.choice("format", &[("hls", "hls"), ("dash", "dash"), ("progressive", "progressive")])?;
-                Self::Stream {
-                    url: f.required_template("url")?,
-                    headers: f.headers("headers")?,
-                    format: format.map(str::to_string),
-                    expires_at: f.template("expires_at")?,
-                }
+                Self::Stream { url: f.required_template("url")?, headers: f.headers("headers")?, format: format.map(str::to_string) }
             }
             "next" => {
                 let f = fields(&["candidate"])?;

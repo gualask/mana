@@ -873,9 +873,6 @@
                 "dash",
                 "progressive"
               ]
-            },
-            "expires_at": {
-              "$ref": "#/$defs/template"
             }
           },
           "required": [

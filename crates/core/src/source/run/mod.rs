@@ -72,8 +72,6 @@ pub struct Resolved {
     pub headers: Vec<(String, String)>,
     /// `hls`, `dash` or `progressive`, as the source declares: a hint.
     pub format: Option<String>,
-    /// As the source gives it, when it does.
-    pub expires_at: Option<String>,
 }
 
 /// A request answered, as the caller makes it.
@@ -179,7 +177,7 @@ impl<'a> Engine<'a> {
         let steps = BTreeMap::new();
         let scope = Scope { inputs: &inputs, steps: &steps, entry: None };
         let headers = self.headers(headers, &scope).map_err(|detail| Failure::changed(at, detail))?;
-        Ok(Resolved { url, headers, format: None, expires_at: None })
+        Ok(Resolved { url, headers, format: None })
     }
 
     fn inputs(&self, item: Option<&Item>, candidate: Option<&Candidate>) -> BTreeMap<String, Value> {
